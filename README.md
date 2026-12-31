@@ -20,7 +20,6 @@ Everything here was tested on **one router, an H500-s `vfes`, with OpenWrt 25.12
 Known problems:
 
 - The 2.4 GHz microcode sometimes hangs during heavy uploads ("PSM microcode watchdog fired"). The driver resets it in about 0.4 s and clients stay connected.
-- The router rebooted by itself once, after a 2.4 GHz upload. It has not happened again and the cause is unknown.
 - 2.4 GHz is limited to HT20; HT40 has not been tried.
 - The 5 GHz module is a separate computer that boots over TFTP from the router, so it comes up one or two minutes after power-on.
 
