@@ -1,0 +1,466 @@
+From f2cb56c45db44c0f0542f7b095c906d547af93e6 Mon Sep 17 00:00:00 2001
+From: jhahvhi <jhahvhi@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 22:05:44 +0100
+Subject: [PATCH 15/22] h500s: b43n_txstat A-MPDU TX counters and live
+ maxpend/preload/maxmp pokes
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ b43-next/ampdu.c            | 46 +++++++++++++++++---
+ b43-next/dma.c              | 28 +++++++++++-
+ b43-next/dma.h              |  5 ++-
+ b43-next/h500s_txdump.c.inc | 86 +++++++++++++++++++++++++++++++++++++
+ b43-next/h500s_txstat.h     | 67 +++++++++++++++++++++++++++++
+ b43-next/main.c             |  8 ++++
+ b43-next/phy_n.c            |  2 +
+ 7 files changed, 232 insertions(+), 10 deletions(-)
+ create mode 100644 b43-next/h500s_txstat.h
+
+diff --git a/b43-next/ampdu.c b/b43-next/ampdu.c
+index 7f05753..bd074fe 100644
+--- a/b43-next/ampdu.c
++++ b/b43-next/ampdu.c
+@@ -17,6 +17,10 @@
+ #include "dma.h"
+ #include "main.h"
+ #include "xmit.h"
++#include "h500s_txstat.h"
++
++struct h500s_txstat h500s_txs;
++unsigned int h500s_max_pending = 2;
+ 
+ /* Driver retransmissions of an unacknowledged A-MPDU member; after
+  * B43_AMPDU_TX_RR_LIMIT of them the member uses its fallback rate. */
+@@ -326,6 +330,7 @@ int b43_ampdu_tx(struct b43_wldev *dev, struct ieee80211_txq *txq,
+ 	struct ieee80211_tx_info *info, *first;
+ 	unsigned int max_len = bsta->ampdu_tx_max_len;
+ 	unsigned int n = 0, len = 0, pad = 0, max_n, spacing, i, failed;
++	unsigned int stop;
+ 	u16 start = t->win_start;
+ 	bool have_start = t->outstanding;
+ 	struct sk_buff *skb;
+@@ -339,6 +344,9 @@ int b43_ampdu_tx(struct b43_wldev *dev, struct ieee80211_txq *txq,
+ 	if (!b43_ampdu_tx_member(skb) ||
+ 	    !(first->control.rates[0].flags & IEEE80211_TX_RC_MCS)) {
+ 		/* It goes out singly, outside the Block Ack window. */
++		h500s_txs.singles++;
++		if (b43_ampdu_tx_member(skb))
++			h500s_txs.singles_nonmcs++;
+ 		__skb_unlink(skb, &t->queue);
+ 		b43_ampdu_tx_resolve(t, b43_ampdu_tx_seq(skb));
+ 		if (b43_dma_tx(dev, skb))
+@@ -347,26 +355,40 @@ int b43_ampdu_tx(struct b43_wldev *dev, struct ieee80211_txq *txq,
+ 	}
+ 	max_n = min_t(unsigned int, b43_dma_tx_ampdu_room(dev, txq->ac),
+ 		      B43_AMPDU_TX_MAX_MPDUS);
++	stop = b43_dma_tx_ampdu_room_slots(dev, txq->ac) <= max_n ?
++	       H500S_STOP_ROOM : H500S_STOP_CAP;
+ 	/* A rate-control probe goes alone. */
+-	if (first->flags & IEEE80211_TX_CTL_RATE_CTRL_PROBE)
++	if (first->flags & IEEE80211_TX_CTL_RATE_CTRL_PROBE) {
+ 		max_n = 1;
++		stop = H500S_STOP_PROBE;
++	}
+ 	spacing = b43_ampdu_tx_spacing(dev, first, bsta->ampdu_tx_density);
+ 
+-	while (n < max_n && (skb = b43_ampdu_tx_peek(wl, txq, t))) {
++	while (n < max_n) {
+ 		unsigned int mpdu, next_len;
+-		u16 seq = b43_ampdu_tx_seq(skb);
++		u16 seq;
+ 
++		skb = b43_ampdu_tx_peek(wl, txq, t);
++		if (!skb) {
++			stop = H500S_STOP_EMPTY;
++			break;
++		}
++		seq = b43_ampdu_tx_seq(skb);
+ 		info = IEEE80211_SKB_CB(skb);
+ 		if (n && (!b43_ampdu_tx_member(skb) ||
+-			  (info->flags & IEEE80211_TX_CTL_RATE_CTRL_PROBE)))
++			  (info->flags & IEEE80211_TX_CTL_RATE_CTRL_PROBE))) {
++			stop = H500S_STOP_NONMEMBER;
+ 			break;
++		}
+ 		if (!have_start) {
+ 			start = seq;
+ 			have_start = true;
+ 		}
+ 		if (ieee80211_sn_sub(seq, start) >= t->buf_size) {
+-			if (n || b43_dma_tx_ampdu_pending(dev, txq->ac))
++			if (n || b43_dma_tx_ampdu_pending(dev, txq->ac)) {
++				stop = H500S_STOP_WINDOW;
+ 				break;
++			}
+ 			/* Nothing is in flight: the window state is stale. */
+ 			t->outstanding = 0;
+ 			start = seq;
+@@ -375,9 +397,14 @@ int b43_ampdu_tx(struct b43_wldev *dev, struct ieee80211_txq *txq,
+ 		/* Each MPDU follows a 4-byte delimiter and pads to 4 bytes;
+ 		 * null delimiters after a short one keep the peer's spacing. */
+ 		next_len = n ? len + pad + 4 + mpdu : 4 + mpdu;
+-		if (n && (next_len > max_len ||
+-			  !b43_ampdu_tx_fits(dev, first, next_len)))
++		if (n && next_len > max_len) {
++			stop = H500S_STOP_MAXLEN;
+ 			break;
++		}
++		if (n && !b43_ampdu_tx_fits(dev, first, next_len)) {
++			stop = H500S_STOP_FITS;
++			break;
++		}
+ 		ampdu[n].ndelim = b43_ampdu_tx_ndelim(mpdu, spacing);
+ 		pad = ALIGN(mpdu, 4) - mpdu + 4 * ampdu[n].ndelim;
+ 		len = next_len;
+@@ -414,6 +441,11 @@ int b43_ampdu_tx(struct b43_wldev *dev, struct ieee80211_txq *txq,
+ 		return 1;
+ 	}
+ 
++	h500s_txs.size_hist[min(n, 32U)]++;
++	h500s_txs.stop[stop]++;
++	h500s_txs.bytes_kb += len >> 10;
++	if (first->control.rates[0].idx >= 0)
++		h500s_txs.mcs_hist[first->control.rates[0].idx & 31]++;
+ 	if (!t->outstanding)
+ 		t->win_start = start;
+ 	for (i = 0; i < n; i++) {
+diff --git a/b43-next/dma.c b/b43-next/dma.c
+index e2819ec..8186f26 100644
+--- a/b43-next/dma.c
++++ b/b43-next/dma.c
+@@ -20,6 +20,7 @@
+ 
+ #include "b43.h"
+ #include "dma.h"
++#include "h500s_txstat.h"
+ #include "main.h"
+ #include "debugfs.h"
+ #include "xmit.h"
+@@ -2212,6 +2213,17 @@ unsigned int b43_dma_tx_ampdu_room(struct b43_wldev *dev, u8 queue_prio)
+ 		     ring->ampdu_max_mpdus);
+ }
+ 
++unsigned int b43_dma_tx_ampdu_room_slots(struct b43_wldev *dev, u8 queue_prio)
++{
++	return free_slots(select_ring_by_priority(dev, queue_prio)) /
++	       TX_SLOTS_MIN;
++}
++
++unsigned int b43_dma_tx_ampdu_npending(struct b43_wldev *dev, u8 queue_prio)
++{
++	return select_ring_by_priority(dev, queue_prio)->ampdu_pending;
++}
++
+ /* Whether A-MPDUs on the ring of @queue_prio await their TX status. */
+ bool b43_dma_tx_ampdu_pending(struct b43_wldev *dev, u8 queue_prio)
+ {
+@@ -2258,6 +2270,7 @@ unsigned int b43_dma_tx_ampdu(struct b43_wldev *dev, u8 queue_prio,
+ 		}
+ 	}
+ 	ring->ampdu_pending++;
++	h500s_txs_post();
+ 	if (dev->phy.type == B43_PHYTYPE_HT)
+ 		b43_ampdu_kick_arm(dev);
+ 	if (free_slots(ring) < TX_SLOTS_MAX) {
+@@ -2363,8 +2376,13 @@ bool b43_dma_ampdu_complete(struct b43_wldev *dev,
+ 		b43_dma_handle_txstatus(dev, status);
+ 		return false;
+ 	}
+-	if (status->supp_reason == B43_TXST_SUPP_PREV)
++	if (status->supp_reason == B43_TXST_SUPP_PREV) {
++		h500s_txs.supp_prev++;
+ 		dma_ampdu_underflow(dev, ring);
++	} else if (status->supp_reason) {
++		h500s_txs.supp_other++;
++	}
++	h500s_txs.status_n++;
+ 
+ 	while (!last && ring->used_slots >= 2) {
+ 		struct ieee80211_tx_info *info;
+@@ -2391,6 +2409,10 @@ bool b43_dma_ampdu_complete(struct b43_wldev *dev,
+ 		ring->used_slots -= 2;
+ 		slot = next_slot(ring, next_slot(ring, slot));
+ 		n++;
++		if (b43_txstatus_mpdu_acked(status, skb))
++			h500s_txs.mpdu_acked++;
++		else
++			h500s_txs.mpdu_lost++;
+ #ifdef CONFIG_B43_NEXT_DEBUG
+ 		if (b43_txstatus_mpdu_acked(status, skb))
+ 			ring->nr_succeed_tx_packets++;
+@@ -2399,8 +2421,10 @@ bool b43_dma_ampdu_complete(struct b43_wldev *dev,
+ #endif
+ 		__skb_queue_tail(mpdus, skb);
+ 	}
+-	if (ring->ampdu_pending)
++	if (ring->ampdu_pending) {
+ 		ring->ampdu_pending--;
++		h500s_txs_done();
++	}
+ 	ring->ampdu_done++;
+ 	if (dev->phy.type == B43_PHYTYPE_HT)
+ 		b43_ampdu_tx_mpdus_adjust(ring,
+diff --git a/b43-next/dma.h b/b43-next/dma.h
+index 21f8591..af189ca 100644
+--- a/b43-next/dma.h
++++ b/b43-next/dma.h
+@@ -198,7 +198,8 @@ struct b43_dmadesc_generic {
+ #define B43_AMPDU_TX_MIN_MPDUS		8
+ #define B43_AMPDU_TX_RECOVER		1000
+ /* A-MPDUs a ring holds before the next one is built */
+-#define B43_AMPDU_TX_MAX_PENDING	2
++extern unsigned int h500s_max_pending;	/* H500-s: tunable, default 2 */
++#define B43_AMPDU_TX_MAX_PENDING	h500s_max_pending
+ /* The bytes an A-MPDU loads into the TX FIFO before it is sent grow by
+  * B43_AMPDU_TX_PRELOAD_STEP after every B43_AMPDU_TX_UNDERFLOWS FIFO
+  * underflows, up to the ring's FIFO less B43_AMPDU_TX_PRELOAD_RSVD, as
+@@ -398,7 +399,9 @@ bool b43_dma_tx_empty(struct b43_wldev *dev);
+ struct b43_txhdr_ampdu;
+ 
+ unsigned int b43_dma_tx_ampdu_room(struct b43_wldev *dev, u8 queue_prio);
++unsigned int b43_dma_tx_ampdu_room_slots(struct b43_wldev *dev, u8 queue_prio);
+ bool b43_dma_tx_ampdu_pending(struct b43_wldev *dev, u8 queue_prio);
++unsigned int b43_dma_tx_ampdu_npending(struct b43_wldev *dev, u8 queue_prio);
+ unsigned int b43_dma_tx_ampdu(struct b43_wldev *dev, u8 queue_prio,
+ 			      struct sk_buff **skbs,
+ 			      struct b43_txhdr_ampdu *ampdu, unsigned int n);
+diff --git a/b43-next/h500s_txdump.c.inc b/b43-next/h500s_txdump.c.inc
+index e134978..2ca6c0b 100644
+--- a/b43-next/h500s_txdump.c.inc
++++ b/b43-next/h500s_txdump.c.inc
+@@ -121,6 +121,76 @@ DEFINE_SHOW_ATTRIBUTE(h500s_txdump);
+ 
+ /* H500-s test knob (root only): "idx <coremask> <index|-1>", "pctl <0|1>",
+  * "tab <id> <off> <val>" (16-bit table write), "phy <reg> <val>" */
++
++/* b43n_txstat: the A-MPDU TX counters (h500s_txstat.h) and the BE ring. */
++static struct dentry *h500s_txstat_file;
++static const char * const h500s_stop_names[H500S_STOP_NUM] = {
++	"empty", "ring_room", "cap", "probe", "nonmember", "window",
++	"maxlen", "fits",
++};
++
++static int h500s_txstat_show(struct seq_file *s, void *unused)
++{
++	struct b43_wldev *dev = h500s_dbg_dev;
++	struct h500s_txstat *t = &h500s_txs;
++	struct b43_dmaring *r;
++	u32 n = 0, mpdus = 0;
++	u64 busy, idle, now = ktime_get_ns();
++	int i;
++
++	for (i = 0; i <= 32; i++) {
++		n += t->size_hist[i];
++		mpdus += i * t->size_hist[i];
++	}
++	seq_printf(s, "ampdus %u mpdus %u avg %u.%02u kbytes %u singles %u (member,non-mcs %u)\n",
++		   n, mpdus, n ? mpdus / n : 0, n ? (mpdus * 100 / n) % 100 : 0,
++		   t->bytes_kb, t->singles, t->singles_nonmcs);
++	seq_puts(s, "size_hist");
++	for (i = 0; i <= 32; i++)
++		if (t->size_hist[i])
++			seq_printf(s, " %d:%u", i, t->size_hist[i]);
++	seq_puts(s, "\nstop");
++	for (i = 0; i < H500S_STOP_NUM; i++)
++		seq_printf(s, " %s:%u", h500s_stop_names[i], t->stop[i]);
++	seq_puts(s, "\nmcs");
++	for (i = 0; i < 32; i++)
++		if (t->mcs_hist[i])
++			seq_printf(s, " %d:%u", i, t->mcs_hist[i]);
++	seq_printf(s, "\nstatus %u acked %u lost %u supp_prev(underflow) %u supp_other %u\n",
++		   t->status_n, t->mpdu_acked, t->mpdu_lost, t->supp_prev,
++		   t->supp_other);
++	seq_printf(s, "pull rounds %u noroom_pending %u noroom_slots %u max_pending %u\n",
++		   t->pull_calls, t->pull_noroom_pending, t->pull_noroom_slots,
++		   h500s_max_pending);
++	busy = t->busy_ns;
++	idle = t->idle_ns;
++	if (t->last_change) {
++		if (t->pending)
++			busy += now - t->last_change;
++		else
++			idle += now - t->last_change;
++	}
++	seq_printf(s, "hw busy_ms %llu idle_ms %llu pending %u lat_avg_us %llu lat_max_us %u\n",
++		   busy / 1000000, idle / 1000000, t->pending,
++		   t->lat_n ? div_u64(t->lat_ns, t->lat_n) / 1000 : 0,
++		   t->lat_max_us);
++	if (!dev || mutex_lock_interruptible(&dev->wl->mutex))
++		return 0;
++	if (b43_status(dev) >= B43_STAT_INITIALIZED && !dev->__using_pio_transfers &&
++	    (r = dev->dma.tx_ring_AC_BE)) {
++		seq_printf(s, "BE ring idx %d slots %d/%d preload %u max_mpdus %u txfunfl %u fifo_blocks %u stopped %d\n",
++			   r->index, r->used_slots, r->nr_slots, r->ampdu_preload,
++			   r->ampdu_max_mpdus,
++			   b43_shm_read16(dev, B43_SHM_SHARED,
++					  B43_SHM_SH_TXFUNFL + 2 * r->index),
++			   dev->txfifo_blocks ? dev->txfifo_blocks[r->index] : 0,
++			   r->stopped);
++	}
++	mutex_unlock(&dev->wl->mutex);
++	return 0;
++}
++DEFINE_SHOW_ATTRIBUTE(h500s_txstat);
++
+ static struct dentry *h500s_poke_file;
+ static void b43_nphy_tx_pwr_index(struct b43_wldev *dev, u8 core_mask,
+ 				  s8 txpwrindex, bool restore_cals);
+@@ -208,6 +278,17 @@ static ssize_t h500s_poke_write(struct file *f, const char __user *ubuf,
+ 			for (i = 0; i < 128; i++)
+ 				b43_ntab_write(dev, B43_NTAB16(26 + core, 448 + i), 0);
+ 		}
++	} else if (!strcmp(cmd, "txs")) {
++		memset(&h500s_txs, 0, sizeof(h500s_txs));
++	} else if (!strcmp(cmd, "maxpend") && a >= 1 && a <= 4) {
++		h500s_max_pending = a;
++	} else if ((!strcmp(cmd, "preload") || !strcmp(cmd, "maxmp")) &&
++		   !dev->__using_pio_transfers && dev->dma.tx_ring_AC_BE) {
++		struct b43_dmaring *r = dev->dma.tx_ring_AC_BE;
++		if (cmd[0] == 'p')
++			r->ampdu_preload = a;
++		else
++			r->ampdu_max_mpdus = clamp(a, 1, B43_AMPDU_TX_MAX_MPDUS);
+ 	} else if (!strcmp(cmd, "recal")) {
+ 		h500s_nphy_recal(dev);
+ 	} else if (!strcmp(cmd, "pctl"))
+@@ -238,6 +319,8 @@ static void h500s_txdump_register(struct b43_wldev *dev)
+ 						     &h500s_txdump_fops);
+ 		h500s_poke_file = debugfs_create_file("b43n_poke", 0200, NULL, NULL,
+ 						      &h500s_poke_fops);
++		h500s_txstat_file = debugfs_create_file("b43n_txstat", 0400, NULL, NULL,
++							&h500s_txstat_fops);
+ 		b43info(dev->wl, "h500s: b43n_txdump debugfs %ld\n",
+ 			IS_ERR(h500s_dbg_file) ? PTR_ERR(h500s_dbg_file) : 0L);
+ 	}
+@@ -249,6 +332,9 @@ static void h500s_txdump_unregister(void)
+ 		debugfs_remove(h500s_dbg_file);
+ 	if (!IS_ERR_OR_NULL(h500s_poke_file))
+ 		debugfs_remove(h500s_poke_file);
++	if (!IS_ERR_OR_NULL(h500s_txstat_file))
++		debugfs_remove(h500s_txstat_file);
++	h500s_txstat_file = NULL;
+ 	h500s_poke_file = NULL;
+ 	h500s_dbg_file = NULL;
+ 	h500s_dbg_dev = NULL;
+diff --git a/b43-next/h500s_txstat.h b/b43-next/h500s_txstat.h
+new file mode 100644
+index 0000000..e1cfb10
+--- /dev/null
++++ b/b43-next/h500s_txstat.h
+@@ -0,0 +1,67 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++/* H500-s: TX A-MPDU counters, read from debugfs b43n_txstat. Diagnostics. */
++#ifndef H500S_TXSTAT_H_
++#define H500S_TXSTAT_H_
++#include <linux/types.h>
++#include <linux/ktime.h>
++
++enum h500s_stop {
++	H500S_STOP_EMPTY,	/* no more frames from mac80211 */
++	H500S_STOP_ROOM,	/* max_n set by the DMA ring's free slots */
++	H500S_STOP_CAP,		/* max_n set by ampdu_max_mpdus */
++	H500S_STOP_PROBE,	/* a rate-control probe goes alone */
++	H500S_STOP_NONMEMBER,	/* next frame cannot join */
++	H500S_STOP_WINDOW,	/* block ack window full */
++	H500S_STOP_MAXLEN,	/* peer's max A-MPDU length */
++	H500S_STOP_FITS,	/* b43_ampdu_tx_fits() (duration) */
++	H500S_STOP_NUM,
++};
++
++struct h500s_txstat {
++	u32 size_hist[33];
++	u32 stop[H500S_STOP_NUM];
++	u32 mcs_hist[32];
++	u32 singles, singles_nonmcs;
++	u32 bytes_kb;
++	u32 status_n, mpdu_acked, mpdu_lost, supp_prev, supp_other;
++	u32 pull_calls, pull_noroom_pending, pull_noroom_slots, pull_stopped;
++	/* hardware queue idle (no A-MPDU posted) vs busy, and the time from
++	 * posting an A-MPDU to its status */
++	u64 idle_ns, busy_ns, lat_ns;
++	u32 lat_n, lat_max_us;
++	u64 last_change;
++	u32 pending;
++	u64 post_t[8];
++	u8 post_head, post_tail;
++};
++extern struct h500s_txstat h500s_txs;
++
++static inline void h500s_txs_post(void)
++{
++	u64 now = ktime_get_ns();
++
++	if (!h500s_txs.pending++) {
++		if (h500s_txs.last_change)
++			h500s_txs.idle_ns += now - h500s_txs.last_change;
++		h500s_txs.last_change = now;
++	}
++	h500s_txs.post_t[h500s_txs.post_head++ & 7] = now;
++}
++
++static inline void h500s_txs_done(void)
++{
++	u64 now = ktime_get_ns(), d;
++
++	if (h500s_txs.post_head != h500s_txs.post_tail) {
++		d = now - h500s_txs.post_t[h500s_txs.post_tail++ & 7];
++		h500s_txs.lat_ns += d;
++		h500s_txs.lat_n++;
++		if (d / 1000 > h500s_txs.lat_max_us)
++			h500s_txs.lat_max_us = d / 1000;
++	}
++	if (h500s_txs.pending && !--h500s_txs.pending) {
++		h500s_txs.busy_ns += now - h500s_txs.last_change;
++		h500s_txs.last_change = now;
++	}
++}
++#endif
+diff --git a/b43-next/main.c b/b43-next/main.c
+index 73cac6d..f7c1767 100644
+--- a/b43-next/main.c
++++ b/b43-next/main.c
+@@ -39,6 +39,7 @@
+ 
+ #include "b43.h"
+ #include "main.h"
++#include "h500s_txstat.h"
+ #include "debugfs.h"
+ #include "fw.h"
+ #include "phy_common.h"
+@@ -4544,6 +4545,7 @@ static int b43_tx_pull_round(struct b43_wldev *dev, int ac, bool ofdm_op)
+ 	int err, taken = 0;
+ 	bool ofdm = false;
+ 
++	h500s_txs.pull_calls++;
+ 	ieee80211_txq_schedule_start(hw, ac);
+ 	while (b43_dma_tx_room(dev, ac) &&
+ 	       (txq = ieee80211_next_txq(hw, ac))) {
+@@ -4590,6 +4592,12 @@ static int b43_tx_pull_round(struct b43_wldev *dev, int ac, bool ofdm_op)
+ 		if (wl->tx_queue_stopped[ac] || ofdm)
+ 			break;
+ 	}
++	if (ht && !b43_dma_tx_room(dev, ac)) {
++		if (b43_dma_tx_ampdu_npending(dev, ac) >= B43_AMPDU_TX_MAX_PENDING)
++			h500s_txs.pull_noroom_pending++;
++		else
++			h500s_txs.pull_noroom_slots++;
++	}
+ 	ieee80211_txq_schedule_end(hw, ac);
+ 	return ofdm ? -EAGAIN : taken;
+ }
+diff --git a/b43-next/phy_n.c b/b43-next/phy_n.c
+index ff2b029..f161ebe 100644
+--- a/b43-next/phy_n.c
++++ b/b43-next/phy_n.c
+@@ -26,6 +26,8 @@
+ #include "ppr.h"
+ #include "calstat.h"
+ #include "calibrate.h"
++#include "dma.h"
++#include "h500s_txstat.h"
+ 
+ struct nphy_iqcal_params {
+ 	u16 tx_lpf;
+-- 
+2.53.0
+

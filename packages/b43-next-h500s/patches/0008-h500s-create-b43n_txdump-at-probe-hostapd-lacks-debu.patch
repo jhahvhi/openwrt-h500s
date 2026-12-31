@@ -1,0 +1,75 @@
+From e50345fc0fecd0f97080c8cd821ebb2ad8ec17b1 Mon Sep 17 00:00:00 2001
+From: jhahvhi <jhahvhi@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 18:31:03 +0100
+Subject: [PATCH 08/22] h500s: create b43n_txdump at probe (hostapd lacks
+ debugfs access)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ b43-next/phy_n.c | 20 ++++++++++++--------
+ 1 file changed, 12 insertions(+), 8 deletions(-)
+
+diff --git a/b43-next/phy_n.c b/b43-next/phy_n.c
+index fb6fe75..a955d67 100644
+--- a/b43-next/phy_n.c
++++ b/b43-next/phy_n.c
+@@ -9100,6 +9100,8 @@ static int b43_nphy_set_channel(struct b43_wldev *dev,
+  * Basic PHY ops.
+  **************************************************/
+ 
++#include "h500s_txdump.c.inc"
++
+ static int b43_nphy_op_allocate(struct b43_wldev *dev)
+ {
+ 	struct b43_phy_n *nphy;
+@@ -9110,6 +9112,7 @@ static int b43_nphy_op_allocate(struct b43_wldev *dev)
+ 
+ 	dev->phy.n = nphy;
+ 	INIT_DELAYED_WORK(&dev->phy.work, b43_nphy_perical_work);
++	h500s_txdump_register(dev);
+ 
+ 	return 0;
+ }
+@@ -9172,23 +9175,23 @@ static void b43_nphy_op_prepare_structs(struct b43_wldev *dev)
+ 	}
+ }
+ 
+-#include "h500s_txdump.c.inc"
+-
+ static int b43_nphy_op_init(struct b43_wldev *dev)
+ {
+-	int err = b43_phy_initn(dev);
+-
+-	if (!err)
+-		h500s_txdump_register(dev);
+-	return err;
++	return b43_phy_initn(dev);
+ }
+ 
+ static void b43_nphy_op_exit(struct b43_wldev *dev)
+ {
+-	h500s_txdump_unregister();
+ 	b43_nphy_perical_mphase_reset(dev);
+ }
+ 
++/* H500-s: the debugfs file is made at probe (root), not at PHY init, which
++ * runs in hostapd's unprivileged context */
++static void b43_nphy_op_free(struct b43_wldev *dev)
++{
++	h500s_txdump_unregister();
++}
++
+ static inline void check_phyreg(struct b43_wldev *dev, u16 offset)
+ {
+ #if B43_DEBUG
+@@ -9581,6 +9584,7 @@ B43_CAL_TABLE(b43_nphy_cal_entries) = {
+ const struct b43_phy_operations b43_phyops_n = {
+ 	.allocate		= b43_nphy_op_allocate,
+ 	.prepare_structs	= b43_nphy_op_prepare_structs,
++	.free			= b43_nphy_op_free,
+ 	.init			= b43_nphy_op_init,
+ 	.exit			= b43_nphy_op_exit,
+ 	.phy_maskset		= b43_nphy_op_maskset,
+-- 
+2.53.0
+

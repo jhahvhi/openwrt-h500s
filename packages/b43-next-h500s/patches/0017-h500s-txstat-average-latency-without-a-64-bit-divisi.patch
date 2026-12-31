@@ -1,0 +1,26 @@
+From b659c8419b25f315e37e4b5af488b19c9a8d5c75 Mon Sep 17 00:00:00 2001
+From: jhahvhi <jhahvhi@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 22:06:28 +0100
+Subject: [PATCH 17/22] h500s: txstat average latency without a 64-bit division
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ b43-next/h500s_txdump.c.inc | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/b43-next/h500s_txdump.c.inc b/b43-next/h500s_txdump.c.inc
+index 63e63d1..b23738d 100644
+--- a/b43-next/h500s_txdump.c.inc
++++ b/b43-next/h500s_txdump.c.inc
+@@ -172,7 +172,7 @@ static int h500s_txstat_show(struct seq_file *s, void *unused)
+ 	}
+ 	seq_printf(s, "hw busy_ms %llu idle_ms %llu pending %u lat_avg_us %llu lat_max_us %u\n",
+ 		   div_u64(busy, 1000000), div_u64(idle, 1000000), t->pending,
+-		   t->lat_n ? div_u64(t->lat_ns, t->lat_n) / 1000 : 0,
++		   t->lat_n ? div_u64(div_u64(t->lat_ns, t->lat_n), 1000) : 0,
+ 		   t->lat_max_us);
+ 	if (!dev || mutex_lock_interruptible(&dev->wl->mutex))
+ 		return 0;
+-- 
+2.53.0
+

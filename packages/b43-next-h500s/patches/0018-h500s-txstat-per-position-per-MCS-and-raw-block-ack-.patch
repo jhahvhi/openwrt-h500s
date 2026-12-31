@@ -1,0 +1,126 @@
+From d22078b135ce34230d5f893aac7cf38ecc7539b8 Mon Sep 17 00:00:00 2001
+From: jhahvhi <jhahvhi@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 22:14:23 +0100
+Subject: [PATCH 18/22] h500s: txstat per-position, per-MCS and raw block ack
+ log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ b43-next/ampdu.c            | 30 ++++++++++++++++++++++++++++++
+ b43-next/h500s_txdump.c.inc | 18 ++++++++++++++++++
+ b43-next/h500s_txstat.h     |  9 +++++++++
+ b43-next/main.c             |  1 +
+ 4 files changed, 58 insertions(+)
+
+diff --git a/b43-next/ampdu.c b/b43-next/ampdu.c
+index bd074fe..53f788a 100644
+--- a/b43-next/ampdu.c
++++ b/b43-next/ampdu.c
+@@ -503,6 +503,12 @@ void b43_ampdu_txstatus(struct b43_wldev *dev,
+ 		if (bsta && bsta->vif)
+ 			info->control.vif = bsta->vif;
+ 		n++;
++		if (n == 1)
++			h500s_txs.log[h500s_txs.log_head & 31].seq0 = seq;
++		if (b43_txstatus_mpdu_acked(status, skb))
++			h500s_txs.pos_acked[min(n, 32U) - 1]++;
++		else
++			h500s_txs.pos_lost[min(n, 32U) - 1]++;
+ 		if (b43_txstatus_mpdu_acked(status, skb)) {
+ 			acked++;
+ 			if (t)
+@@ -530,6 +536,30 @@ void b43_ampdu_txstatus(struct b43_wldev *dev,
+ 		}
+ 	}
+ 
++	{
++		typeof(h500s_txs.log[0]) *l = &h500s_txs.log[h500s_txs.log_head++ & 31];
++		int m = (rate.flags & IEEE80211_TX_RC_MCS) ? rate.idx & 15 : -1;
++
++		l->ssn = status->ba_ssn;
++		l->n = n;
++		l->acked = acked;
++		l->st_acked = status->acked;
++		l->mcs = rate.idx;
++		l->fc = status->frame_count;
++		l->rts = status->rts_count;
++		l->supp = status->supp_reason;
++		l->bitmap = status->ba_bitmap;
++		if (m >= 0) {
++			h500s_txs.mcs_mpdus[m] += n;
++			h500s_txs.mcs_acked[m] += acked;
++		}
++		if (!acked) {
++			if (status->acked)
++				h500s_txs.noba_acked++;
++			else
++				h500s_txs.noba_notacked++;
++		}
++	}
+ 	if (t) {
+ 		/* One rate-control sample per transmitted A-MPDU at its rate,
+ 		 * carried by a completed member if there is one; minstrel
+diff --git a/b43-next/h500s_txdump.c.inc b/b43-next/h500s_txdump.c.inc
+index b23738d..1fb9c68 100644
+--- a/b43-next/h500s_txdump.c.inc
++++ b/b43-next/h500s_txdump.c.inc
+@@ -162,6 +162,24 @@ static int h500s_txstat_show(struct seq_file *s, void *unused)
+ 	seq_printf(s, "pull rounds %u noroom_pending %u noroom_slots %u max_pending %u\n",
+ 		   t->pull_calls, t->pull_noroom_pending, t->pull_noroom_slots,
+ 		   h500s_max_pending);
++	seq_printf(s, "no_ack_ampdus: status_acked %u status_notacked %u missing_ba_pkg %u\n",
++		   t->noba_acked, t->noba_notacked, t->missing_ba_pkg);
++	seq_puts(s, "pos acked/lost");
++	for (i = 0; i < 32; i++)
++		if (t->pos_acked[i] || t->pos_lost[i])
++			seq_printf(s, " %d:%u/%u", i, t->pos_acked[i], t->pos_lost[i]);
++	seq_puts(s, "\nmcs acked/mpdus");
++	for (i = 0; i < 16; i++)
++		if (t->mcs_mpdus[i])
++			seq_printf(s, " %d:%u/%u", i, t->mcs_acked[i], t->mcs_mpdus[i]);
++	seq_puts(s, "\nlog (n acked st_acked mcs fc rts supp seq0 ssn bitmap):\n");
++	for (i = 0; i < 32; i++) {
++		typeof(t->log[0]) *l = &t->log[(t->log_head + i) & 31];
++		if (l->n)
++			seq_printf(s, " %2u %2u %u %2d %2u %u %u %4u %4u %016llx\n",
++				   l->n, l->acked, l->st_acked, (s8)l->mcs, l->fc,
++				   l->rts, l->supp, l->seq0, l->ssn, l->bitmap);
++	}
+ 	busy = t->busy_ns;
+ 	idle = t->idle_ns;
+ 	if (t->last_change) {
+diff --git a/b43-next/h500s_txstat.h b/b43-next/h500s_txstat.h
+index 6c05d34..8318f10 100644
+--- a/b43-next/h500s_txstat.h
++++ b/b43-next/h500s_txstat.h
+@@ -32,6 +32,15 @@ struct h500s_txstat {
+ 	u32 lat_n, lat_max_us;
+ 	u64 last_change;
+ 	u32 pending;
++	u32 pos_acked[32], pos_lost[32];
++	u32 mcs_mpdus[16], mcs_acked[16];
++	u32 noba_notacked, noba_acked, missing_ba_pkg;
++	struct {
++		u16 ssn, seq0;
++		u8 n, acked, st_acked, mcs, fc, rts, supp;
++		u64 bitmap;
++	} log[32];
++	u8 log_head;
+ 	u64 post_t[8];
+ 	u8 post_head, post_tail;
+ };
+diff --git a/b43-next/main.c b/b43-next/main.c
+index f7c1767..a0a5dea 100644
+--- a/b43-next/main.c
++++ b/b43-next/main.c
+@@ -2159,6 +2159,7 @@ void b43_txstatus_poll_fw4(struct b43_wldev *dev)
+ 			}
+ 			/* Not a bitmap package: complete without Block Ack and
+ 			 * decode this word pair as a new status. */
++			h500s_txs.missing_ba_pkg++;
+ 			b43dbg(dev->wl,
+ 			       "Missing A-MPDU Block Ack status 0x%08X\n", v0);
+ 			b43_handle_txstatus(dev, &stat);
+-- 
+2.53.0
+

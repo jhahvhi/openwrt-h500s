@@ -1,0 +1,46 @@
+From 7772f5c5f27db1494a265be37b5f8c3ef8814b1c Mon Sep 17 00:00:00 2001
+From: h500s <h500s@localhost>
+Date: Sun, 13 Dec 2026 23:02:09 +0100
+Subject: [PATCH 04/22] h500s: ampdu_tx module parameter
+
+---
+ b43-next/ampdu.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/b43-next/ampdu.c b/b43-next/ampdu.c
+index 38ccea3..7f05753 100644
+--- a/b43-next/ampdu.c
++++ b/b43-next/ampdu.c
+@@ -12,6 +12,7 @@
+  * sent again from t->queue, in sequence order and inside the window.
+  */
+ #include "b43.h"
++#include <linux/moduleparam.h>
+ #include "ampdu.h"
+ #include "dma.h"
+ #include "main.h"
+@@ -542,6 +543,11 @@ void b43_ampdu_txstatus(struct b43_wldev *dev,
+  * b43_ampdu_tx_host() send A-MPDUs on BE (TIDs 0 and 3) and VI (TIDs 4
+  * and 5), whose TX FIFOs b43_txfifo_init_ht() sizes.
+  */
++/* H500-s: TX A-MPDU can be turned off to tell its faults from the PHY's. */
++static bool b43_modparam_ampdu_tx = true;
++module_param_named(ampdu_tx, b43_modparam_ampdu_tx, bool, 0444);
++MODULE_PARM_DESC(ampdu_tx, "Allow TX A-MPDU sessions (default on)");
++
+ int b43_ampdu_action(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+ 		     struct ieee80211_ampdu_params *params)
+ {
+@@ -552,6 +558,9 @@ int b43_ampdu_action(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+ 	struct b43_wldev *dev;
+ 	bool ok, rx;
+ 
++	if (params->action == IEEE80211_AMPDU_TX_START && !b43_modparam_ampdu_tx)
++		return -EOPNOTSUPP;
++
+ 	switch (params->action) {
+ 	case IEEE80211_AMPDU_TX_START:
+ 	case IEEE80211_AMPDU_RX_START:
+-- 
+2.53.0
+

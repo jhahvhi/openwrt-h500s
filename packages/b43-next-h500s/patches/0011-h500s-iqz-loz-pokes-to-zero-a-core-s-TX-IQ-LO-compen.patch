@@ -1,0 +1,40 @@
+From 0019bb595af8857daafb5ee9974981a43efcfdd6 Mon Sep 17 00:00:00 2001
+From: jhahvhi <jhahvhi@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 18:52:19 +0100
+Subject: [PATCH 11/22] h500s: iqz/loz pokes to zero a core's TX IQ/LO
+ compensation
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ b43-next/h500s_txdump.c.inc | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/b43-next/h500s_txdump.c.inc b/b43-next/h500s_txdump.c.inc
+index 3a0d21a..c69b92f 100644
+--- a/b43-next/h500s_txdump.c.inc
++++ b/b43-next/h500s_txdump.c.inc
+@@ -155,6 +155,21 @@ static ssize_t h500s_poke_write(struct file *f, const char __user *ubuf,
+ 		b43_nphy_tx_power_ctrl(dev, false);
+ 		b43_nphy_tx_power_ctl_setup(dev);
+ 		b43_nphy_tx_power_ctrl(dev, true);
++	} else if (!strcmp(cmd, "iqz") || !strcmp(cmd, "loz")) {
++		/* zero core a's TX IQ (iqz) or LO (loz) compensation, both in the
++		 * live coefficients and in the per-index table hw pctl uses */
++		int i, core = a & 1;
++		if (cmd[0] == 'i') {
++			b43_ntab_write(dev, B43_NTAB16(15, 80 + 2 * core), 0);
++			b43_ntab_write(dev, B43_NTAB16(15, 81 + 2 * core), 0);
++			for (i = 0; i < 128; i++)
++				b43_ntab_write(dev, B43_NTAB32(26 + core, 320 + i), 0);
++		} else {
++			b43_ntab_write(dev, B43_NTAB16(15, 85 + core), 0);
++			b43_ntab_write(dev, B43_NTAB16(15, 93 + core), 0);
++			for (i = 0; i < 128; i++)
++				b43_ntab_write(dev, B43_NTAB16(26 + core, 448 + i), 0);
++		}
+ 	} else if (!strcmp(cmd, "pctl"))
+ 		b43_nphy_tx_power_ctrl(dev, !!a);
+ 	else if (!strcmp(cmd, "tab") && n >= 4)
+-- 
+2.53.0
+

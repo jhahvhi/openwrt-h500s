@@ -1,0 +1,8 @@
+#!/bin/sh
+# El Quantenna arranca por TFTP desde 1.1.1.1 con los ficheros de /etc/wlan
+uci -q get dhcp.@dnsmasq[0] >/dev/null && {
+	uci set dhcp.@dnsmasq[0].enable_tftp='1'
+	uci set dhcp.@dnsmasq[0].tftp_root='/etc/wlan'
+	uci commit dhcp
+}
+exit 0

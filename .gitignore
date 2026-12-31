@@ -1,0 +1,10 @@
+# Never commit firmware, flash dumps or build output
+*.fw
+*.bin
+*.img
+*.lzma
+*.apk
+*.ko
+*.elf
+/out/
+__pycache__/

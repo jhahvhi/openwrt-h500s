@@ -1,0 +1,41 @@
+From e9eb9f2630650f637deacee218acdb48c0ccf2ad Mon Sep 17 00:00:00 2001
+From: jhahvhi <jhahvhi@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 18:11:39 +0100
+Subject: [PATCH 05/22] h500s: antsw_c1 module parameter to test core 1 T/R
+ switch LUT
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ b43-next/tables_nphy.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/b43-next/tables_nphy.c b/b43-next/tables_nphy.c
+index 542851a..34f8340 100644
+--- a/b43-next/tables_nphy.c
++++ b/b43-next/tables_nphy.c
+@@ -3528,6 +3528,13 @@ static void b43_nphy_tables_init_shared_lut(struct b43_wldev *dev)
+ 	ntab_upload(dev, B43_NTAB_C1_LOFEEDTH_R3, b43_ntab_loftlt1_r3);
+ }
+ 
++/* H500-s: replace core 1's antswlut 0 entries (offsets 0, 4, 8) to test the
++ * T/R switch wiring; -1 keeps the reference value. */
++static int antsw_c1[3] = { -1, -1, -1 };
++static int antsw_c1_n;
++module_param_array(antsw_c1, int, &antsw_c1_n, 0444);
++MODULE_PARM_DESC(antsw_c1, "Override core 1 antswlut-0 LUT values (3 bytes, -1 = default)");
++
+ static void b43_nphy_tables_init_rev7_volatile(struct b43_wldev *dev)
+ {
+ 	struct ssbn_sprom *sprom = dev->dev->bus_sprom;
+@@ -3552,6 +3559,8 @@ static void b43_nphy_tables_init_rev7_volatile(struct b43_wldev *dev)
+ 				offset = core ? 0x20 : 0x00;
+ 				offset += antswlut0_offsets[i];
+ 				b43_ntab_write(dev, B43_NTAB8(9, offset),
++					       (core == 1 && antsw_c1[i] >= 0) ?
++					       (u8)antsw_c1[i] :
+ 					       antswlut0_values[core][i]);
+ 			}
+ 		}
+-- 
+2.53.0
+

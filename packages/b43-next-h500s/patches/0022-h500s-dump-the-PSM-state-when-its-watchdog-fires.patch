@@ -1,0 +1,65 @@
+From a76bd0638f3f1f712f35c25cc6b099400363737d Mon Sep 17 00:00:00 2001
+From: jhahvhi <jhahvhi@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 22:53:30 +0100
+Subject: [PATCH 22/22] h500s: dump the PSM state when its watchdog fires
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ b43-next/main.c | 27 +++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
+
+diff --git a/b43-next/main.c b/b43-next/main.c
+index a0a5dea..9dee347 100644
+--- a/b43-next/main.c
++++ b/b43-next/main.c
+@@ -2721,6 +2721,8 @@ static void b43_ac_report_phy_txerr(struct b43_wldev *dev)
+ 	b43_shm_write16(dev, B43_SHM_SHARED, base, 0);
+ }
+ 
++static void h500s_psm_dump(struct b43_wldev *dev, u32 reason);
++
+ static void b43_do_interrupt_thread(struct b43_wldev *dev)
+ {
+ 	u32 reason;
+@@ -2782,6 +2784,7 @@ static void b43_do_interrupt_thread(struct b43_wldev *dev)
+ 		if (unlikely(reason & B43_IRQ_TIMER0)) {
+ 			b43err_restart(dev->wl,
+ 				       "PSM microcode watchdog fired\n");
++			h500s_psm_dump(dev, reason);
+ 			b43_controller_restart(dev, "PSM watchdog");
+ 			return;
+ 		}
+@@ -2875,6 +2878,30 @@ static void b43_rx_deliver(struct b43_wl *wl)
+ 	local_bh_enable();
+ }
+ 
++/* H500-s: the state of a hung PSM, for b43n-tools' disassembly of 1020.126 */
++static void h500s_psm_dump(struct b43_wldev *dev, u32 reason)
++{
++	struct b43_dmaring *rx = b43_using_pio_transfers(dev) ? NULL :
++				 dev->dma.rx_ring;
++	u32 pc[8];
++	int i;
++
++	for (i = 0; i < 8; i++)
++		pc[i] = b43_read32(dev, B43_MMIO_PSM_DEBUG);
++	b43err(dev->wl, "h500s PSM: debug %08x %08x %08x %08x %08x %08x %08x %08x\n",
++	       pc[0], pc[1], pc[2], pc[3], pc[4], pc[5], pc[6], pc[7]);
++	b43err(dev->wl, "h500s PSM: pc_reg1 %04x corectl %04x macctl %08x maccmd %08x reason %08x dma %08x %08x %08x %08x\n",
++	       b43_read16(dev, B43_MMIO_PSM_PC_REG1),
++	       b43_read16(dev, B43_MMIO_PSM_CORECTLSTS),
++	       b43_read32(dev, B43_MMIO_MACCTL), b43_read32(dev, B43_MMIO_MACCMD),
++	       reason, dev->dma_reason[0], dev->dma_reason[1],
++	       dev->dma_reason[3], dev->dma_reason[4]);
++	if (rx)
++		b43err(dev->wl, "h500s PSM: rx ring cur %d hw %d used %d/%d\n",
++		       rx->current_slot, rx->ops->get_current_rxslot(rx),
++		       rx->used_slots, rx->nr_slots);
++}
++
+ static irqreturn_t b43_interrupt_thread_handler(int irq, void *dev_id)
+ {
+ 	struct b43_wldev *dev = dev_id;
+-- 
+2.53.0
+

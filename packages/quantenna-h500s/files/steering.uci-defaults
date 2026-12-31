@@ -1,0 +1,10 @@
+#!/bin/sh
+# Sin GRO en wan y wifi: en este SoC agrupar y volver a partir cuesta más de lo que ahorra
+for d in wan wifi; do
+	uci -q get network.dev_$d >/dev/null && continue
+	uci set network.dev_$d=device
+	uci set network.dev_$d.name="$d"
+	uci set network.dev_$d.gro='0'
+done
+uci commit network
+exit 0

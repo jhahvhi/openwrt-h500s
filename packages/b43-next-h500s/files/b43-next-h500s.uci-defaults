@@ -1,0 +1,11 @@
+#!/bin/sh
+# 2,4 GHz integrado del H500-s: HT20 por las dos cadenas. La cadena de TX 1
+# funciona gracias a la recalibración que hace el módulo tras arrancar la radio
+# (parámetro postinit_recal); con postinit_recal=0 habría que usar txantenna=1.
+for r in $(uci -q show wireless | sed -n "s/^wireless\.\([^.]*\)\.path='.*10004000\.bus.*'$/\1/p"); do
+	uci set wireless.$r.txantenna='3'
+	uci set wireless.$r.rxantenna='3'
+	uci set wireless.$r.htmode='HT20'
+done
+uci -q commit wireless
+exit 0

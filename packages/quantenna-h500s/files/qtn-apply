@@ -1,0 +1,219 @@
+#!/bin/sh
+# Aplica /etc/config/quantenna al módulo Quantenna (QT3740) del Sercomm H500-s.
+# Uso: qtn-apply [apply|watch|status-led|power-cycle]
+#   apply        espera al módulo, arranca la radio si hace falta y aplica toda la configuración
+#   watch        bucle: si el módulo se reinicia o pierde la configuración, la vuelve a aplicar
+#   power-cycle  apaga y enciende el módulo (GPIO qtn_power); al volver, watch lo reconfigura
+
+. /lib/functions.sh
+. /lib/functions/system.sh
+
+HOST=$(uci -q get quantenna.radio.host); HOST=${HOST:-1.1.1.2}
+STATE=/var/run/quantenna
+GPIO=/sys/class/gpio/gpio532/value
+LED_G=/sys/class/leds/green:wifi/brightness
+LED_R=/sys/class/leds/red:wifi/brightness
+mkdir -p $STATE
+
+log() { logger -t quantenna "$*"; }
+
+# Llamada RPC; devuelve 1 si hay error de transporte o de QCSAPI
+Q() {
+	local out
+	out=$(call_qcsapi_sockrpc --host "$HOST" "$@" 2>&1)
+	case "$out" in
+		*"RPC:"*|*"call failed"*|*"QCS API error"*|*"not found"*) echo "$out" >&2; return 1;;
+	esac
+	echo "$out"
+}
+
+led() { # led verde|rojo|apagado
+	[ -w "$LED_G" ] || return 0
+	case "$1" in
+		verde) echo 0 > $LED_R; echo 1 > $LED_G;;
+		rojo) echo 0 > $LED_G; echo 1 > $LED_R;;
+		*) echo 0 > $LED_G; echo 0 > $LED_R;;
+	esac
+}
+
+reachable() { [ -n "$(Q get_firmware_version 2>/dev/null)" ]; }
+
+wait_module() { # espera hasta $1 segundos a que el RPC responda
+	local t=0 max=${1:-180}
+	while [ $t -lt $max ]; do
+		reachable && return 0
+		sleep 3; t=$((t + 3))
+	done
+	return 1
+}
+
+base_mac() { # MAC derivada de la del router: base + 4
+	local m
+	m=$(cat /sys/class/net/eth0/address 2>/dev/null) || return 1
+	macaddr_add "$m" 4
+}
+
+prepare_boot() { # parámetros que solo se aplican en el startprod
+	local region bw mac cur
+	config_get region radio region eu
+	config_get bw radio bw 80
+	config_get mac radio macaddr
+	[ -n "$mac" ] || mac=$(base_mac)
+	cur=$(Q get_config_param wifi0 region 2>/dev/null)
+	[ "$cur" = "$region" ] || Q update_config_param wifi0 region "$region" >/dev/null
+	cur=$(Q get_config_param wifi0 bw 2>/dev/null)
+	[ "$cur" = "$bw" ] || Q update_config_param wifi0 bw "$bw" >/dev/null
+	if [ -n "$mac" ]; then
+		cur=$(Q get_bootcfg_param wifi_mac_addr 2>/dev/null)
+		[ "$cur" = "$mac" ] || Q update_bootcfg_param wifi_mac_addr "$mac" >/dev/null
+	fi
+}
+
+start_radio() {
+	local t=0
+	[ "$(Q is_startprod_done 2>/dev/null)" = "1" ] && return 0
+	log "arrancando la radio (startprod)"
+	Q startprod >/dev/null
+	while [ $t -lt 120 ]; do
+		[ "$(Q is_startprod_done 2>/dev/null)" = "1" ] && return 0
+		sleep 2; t=$((t + 2))
+	done
+	log "startprod no terminó"
+	return 1
+}
+
+ssid_exists() { Q get_ssid "$1" >/dev/null 2>&1; }
+
+apply_ssid() {
+	local s=$1 enabled ifname ssid enc key hidden isolate vlan
+	config_get_bool enabled "$s" enabled 1
+	config_get ifname "$s" ifname
+	config_get ssid "$s" ssid
+	config_get enc "$s" encryption psk2
+	config_get key "$s" key
+	config_get_bool hidden "$s" hidden 0
+	config_get_bool isolate "$s" isolate 0
+	config_get vlan "$s" vlan
+	[ -n "$ifname" ] || return 0
+
+	if [ "$ifname" != "wifi0" ]; then
+		if [ "$enabled" = "0" ]; then
+			ssid_exists "$ifname" && Q wifi_remove_bss "$ifname" >/dev/null
+			return 0
+		fi
+		ssid_exists "$ifname" || Q wifi_create_bss "$ifname" >/dev/null || { log "no se pudo crear $ifname"; return 1; }
+	fi
+
+	Q set_ssid "$ifname" "$ssid" >/dev/null
+	case "$enc" in
+		none)
+			Q set_beacon "$ifname" Basic >/dev/null;;
+		psk-mixed)
+			Q set_beacon "$ifname" WPAand11i >/dev/null
+			Q set_WPA_encryption_modes "$ifname" TKIPandAESEncryption >/dev/null
+			Q set_WPA_authentication_mode "$ifname" PSKAuthentication >/dev/null
+			Q set_passphrase "$ifname" 0 "$key" >/dev/null;;
+		*)
+			Q set_beacon "$ifname" 11i >/dev/null
+			Q set_WPA_encryption_modes "$ifname" AESEncryption >/dev/null
+			Q set_WPA_authentication_mode "$ifname" PSKAuthentication >/dev/null
+			Q set_passphrase "$ifname" 0 "$key" >/dev/null;;
+	esac
+	Q set_option "$ifname" SSID_broadcast $([ "$hidden" = "1" ] && echo 0 || echo 1) >/dev/null
+	Q set_ap_isolate "$ifname" "$isolate" >/dev/null
+	if [ -n "$vlan" ]; then
+		Q vlan_config "$ifname" enable >/dev/null
+		Q vlan_config eth1_0 trunk "$vlan" >/dev/null
+		Q vlan_config "$ifname" access "$vlan" >/dev/null
+	fi
+	Q apply_security_config "$ifname" >/dev/null
+	[ "$ifname" = "wifi0" ] && Q enable_interface wifi0 "$enabled" >/dev/null
+	echo "$ifname" >> $STATE/ifaces
+}
+
+ensure_bridge_ports() { # mete wifi.<vlan> en el puente de la red elegida
+	local s=$1 vlan network dev changed=0
+	config_get vlan "$s" vlan
+	config_get network "$s" network
+	[ -n "$vlan" ] && [ -n "$network" ] || return 0
+	dev=$(uci -q get network.$network.device)
+	[ -n "$dev" ] || return 0
+	local sec
+	sec=$(uci show network | sed -n "s/^network\.\([^.]*\)\.name='$dev'$/\1/p" | head -1)
+	[ -n "$sec" ] || return 0
+	[ "$(uci -q get network.$sec.type)" = "bridge" ] || return 0
+	echo " $(uci -q get network.$sec.ports) " | grep -q " wifi.$vlan " && return 0
+	uci add_list network.$sec.ports="wifi.$vlan"
+	uci commit network
+	echo 1 > $STATE/network_changed
+}
+
+do_apply() {
+	local enabled channel bw bf
+	config_load quantenna
+	config_get_bool enabled radio enabled 1
+
+	rm -f $STATE/network_changed
+	config_foreach ensure_bridge_ports ssid
+	[ -f $STATE/network_changed ] && { log "añadido el puerto VLAN al puente; recargando red"; /etc/init.d/network reload; }
+
+	wait_module 180 || { log "el módulo no responde"; led rojo; return 1; }
+	prepare_boot
+	start_radio || { led rojo; return 1; }
+
+	rm -f $STATE/ifaces
+	Q vlan_config eth1_0 enable >/dev/null
+	config_foreach apply_ssid ssid
+
+	config_get channel radio channel auto
+	config_get bw radio bw 80
+	config_get_bool bf radio beamforming 1
+	Q set_bw wifi0 "$bw" >/dev/null
+	if [ "$channel" = "auto" ]; then Q set_channel wifi0 0 >/dev/null; else Q set_channel wifi0 "$channel" >/dev/null; fi
+	Q set_option wifi0 beamforming "$bf" >/dev/null
+
+	if [ "$enabled" = "1" ]; then
+		Q rfenable 1 >/dev/null
+		led verde
+	else
+		Q rfenable 0 >/dev/null
+		led apagado
+	fi
+	# Firma de lo aplicado, para que watch detecte si el módulo se ha reiniciado
+	Q get_ssid wifi0 > $STATE/applied 2>/dev/null
+	log "configuración aplicada (canal $channel, $bw MHz)"
+}
+
+do_watch() {
+	sleep 5
+	locked_apply
+	while true; do
+		sleep 20
+		if ! reachable; then
+			led rojo
+			continue
+		fi
+		if [ "$(Q is_startprod_done 2>/dev/null)" != "1" ] || \
+		   [ "$(Q get_ssid wifi0 2>/dev/null)" != "$(cat $STATE/applied 2>/dev/null)" ]; then
+			log "el módulo se ha reiniciado o ha perdido la configuración; reaplicando"
+			locked_apply
+		fi
+	done
+}
+
+power_cycle() {
+	[ -w "$GPIO" ] || { log "no hay GPIO de alimentación"; return 1; }
+	log "reiniciando el módulo Quantenna (alimentación)"
+	led apagado
+	echo 0 > $GPIO; sleep 3; echo 1 > $GPIO
+	rm -f $STATE/applied
+}
+
+locked_apply() { lock $STATE.lock; do_apply; local r=$?; lock -u $STATE.lock; return $r; }
+
+case "$1" in
+	apply) locked_apply;;
+	watch) do_watch;;
+	power-cycle) power_cycle;;
+	*) echo "uso: $0 apply|watch|power-cycle" >&2; exit 1;;
+esac

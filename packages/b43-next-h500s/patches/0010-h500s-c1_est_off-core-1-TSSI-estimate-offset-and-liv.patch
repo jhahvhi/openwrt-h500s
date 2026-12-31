@@ -1,0 +1,75 @@
+From 90f3dec463515418bce7edb4bb5f72d038cbd963 Mon Sep 17 00:00:00 2001
+From: jhahvhi <jhahvhi@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 18:38:07 +0100
+Subject: [PATCH 10/22] h500s: c1_est_off (core 1 TSSI estimate offset) and
+ live 'setup' poke
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ b43-next/h500s_txdump.c.inc | 9 ++++++++-
+ b43-next/phy_n.c            | 8 ++++++++
+ 2 files changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/b43-next/h500s_txdump.c.inc b/b43-next/h500s_txdump.c.inc
+index 30971b9..3a0d21a 100644
+--- a/b43-next/h500s_txdump.c.inc
++++ b/b43-next/h500s_txdump.c.inc
+@@ -40,6 +40,7 @@ static int h500s_txdump_show(struct seq_file *s, void *unused)
+ 	}
+ 	nphy = dev->phy.n;
+ 
++	seq_printf(s, "c1_est_off %d\n", h500s_c1_est_off);
+ 	seq_printf(s, "phy rev %d radio rev %d chan %d ipa2g_on %d txpwrctrl %d hang_avoid %d\n",
+ 		   dev->phy.rev, dev->phy.radio_rev, dev->phy.chandef ?
+ 		   dev->phy.chandef->chan->hw_value : -1, nphy->ipa2g_on,
+@@ -124,6 +125,7 @@ static struct dentry *h500s_poke_file;
+ static void b43_nphy_tx_pwr_index(struct b43_wldev *dev, u8 core_mask,
+ 				  s8 txpwrindex, bool restore_cals);
+ static void b43_nphy_tx_power_ctrl(struct b43_wldev *dev, bool enable);
++static void b43_nphy_tx_power_ctl_setup(struct b43_wldev *dev);
+ 
+ static ssize_t h500s_poke_write(struct file *f, const char __user *ubuf,
+ 				size_t len, loff_t *ppos)
+@@ -148,7 +150,12 @@ static ssize_t h500s_poke_write(struct file *f, const char __user *ubuf,
+ 	}
+ 	if (!strcmp(cmd, "idx") && n >= 3)
+ 		b43_nphy_tx_pwr_index(dev, a & 3, (s8)b, false);
+-	else if (!strcmp(cmd, "pctl"))
++	else if (!strcmp(cmd, "setup")) {
++		/* rewrite the power control setup (c1_est_off) live */
++		b43_nphy_tx_power_ctrl(dev, false);
++		b43_nphy_tx_power_ctl_setup(dev);
++		b43_nphy_tx_power_ctrl(dev, true);
++	} else if (!strcmp(cmd, "pctl"))
+ 		b43_nphy_tx_power_ctrl(dev, !!a);
+ 	else if (!strcmp(cmd, "tab") && n >= 4)
+ 		b43_ntab_write(dev, B43_NTAB16(a, b), c);
+diff --git a/b43-next/phy_n.c b/b43-next/phy_n.c
+index a955d67..3a0f7c7 100644
+--- a/b43-next/phy_n.c
++++ b/b43-next/phy_n.c
+@@ -4440,6 +4440,11 @@ static void b43_nphy_tx_prepare_adjusted_power_table(struct b43_wldev *dev)
+ }
+ 
+ /* https://bcm-v4.sipsolutions.net/802.11/PHY/N/TxPwrCtrlSetup */
++/* H500-s: quarter-dB subtracted from core 1's estimated power table */
++static int h500s_c1_est_off;
++module_param_named(c1_est_off, h500s_c1_est_off, int, 0644);
++MODULE_PARM_DESC(c1_est_off, "Core 1 TSSI power estimate offset, 0.25 dB units (H500-s)");
++
+ static void b43_nphy_tx_power_ctl_setup(struct b43_wldev *dev)
+ {
+ 	struct b43_phy *phy = &dev->phy;
+@@ -4578,6 +4583,9 @@ static void b43_nphy_tx_power_ctl_setup(struct b43_wldev *dev)
+ 			pwr = b43_ppr_est_pwr(a1[c], b0[c], b1[c], i);
+ 			if (dev->phy.rev < 3 && (i <= (31 - idle[c] + 1)))
+ 				pwr = max(pwr, target[c] + 1);
++			/* H500-s: core 1's TSSI reads high; lower its estimate */
++			if (c == 1 && h500s_c1_est_off)
++				pwr = clamp_t(s32, pwr - h500s_c1_est_off, 0, 255);
+ 			regval[i] = pwr;
+ 		}
+ 		b43_ntab_write_bulk(dev, B43_NTAB32(26 + c, 0), 64, regval);
+-- 
+2.53.0
+

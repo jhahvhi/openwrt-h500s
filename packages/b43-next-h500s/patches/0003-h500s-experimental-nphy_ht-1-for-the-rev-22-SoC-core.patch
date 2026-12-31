@@ -1,0 +1,45 @@
+From da8641d928629c4c6cea403e17bf7a4c69f55c57 Mon Sep 17 00:00:00 2001
+From: h500s <h500s@localhost>
+Date: Sun, 13 Dec 2026 22:56:31 +0100
+Subject: [PATCH 03/22] h500s: experimental nphy_ht=1 for the rev 22 SoC core
+
+---
+ b43-next/main.c | 15 ++++++++++++---
+ 1 file changed, 12 insertions(+), 3 deletions(-)
+
+diff --git a/b43-next/main.c b/b43-next/main.c
+index c148bbe..73cac6d 100644
+--- a/b43-next/main.c
++++ b/b43-next/main.c
+@@ -6304,6 +6304,12 @@ static const struct {
+ 	{ 5, 7 },	/* BCM4716/BCM4718 */
+ };
+ 
++/* H500-s: try HT on the BCM6362/63268 core (rev 22, N-PHY rev 8), on the
++ * microcode of wl 7.14. Experimental, off by default. */
++static bool b43_modparam_nphy_ht_soc;
++module_param_named(nphy_ht, b43_modparam_nphy_ht_soc, bool, 0444);
++MODULE_PARM_DESC(nphy_ht, "Experimental HT on the BCM6362/63268 N-PHY rev 8 core");
++
+ static bool b43_nphy_ht_core(u8 phy_rev, u8 radio_rev)
+ {
+ 	unsigned int i;
+@@ -6507,9 +6513,12 @@ static int b43_phy_versioning(struct b43_wldev *dev)
+ 	phy->analog = analog_type;
+ 	phy->type = phy_type;
+ 	phy->rev = phy_rev;
+-	phy->nphy_ht = (core_rev == 30 || core_rev == 17) &&
+-		       phy_type == B43_PHYTYPE_N &&
+-		       b43_nphy_ht_core(phy_rev, radio_rev);
++	phy->nphy_ht = ((core_rev == 30 || core_rev == 17) &&
++			phy_type == B43_PHYTYPE_N &&
++			b43_nphy_ht_core(phy_rev, radio_rev)) ||
++		       (b43_modparam_nphy_ht_soc && core_rev == 22 &&
++			phy_type == B43_PHYTYPE_N && phy_rev == 8 &&
++			(radio_rev == 8 || radio_rev == 12));
+ 
+ 	return 0;
+ }
+-- 
+2.53.0
+

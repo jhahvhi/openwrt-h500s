@@ -1,0 +1,22 @@
+#!/bin/sh /etc/rc.common
+# Servicio del Wi-Fi 5 GHz (Quantenna) del Sercomm H500-s
+
+START=99
+USE_PROCD=1
+
+start_service() {
+	procd_open_instance watch
+	procd_set_param command /usr/libexec/quantenna/qtn-apply watch
+	procd_set_param respawn 3600 5 0
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_reload_trigger quantenna
+}
+
+reload_service() {
+	/usr/libexec/quantenna/qtn-apply apply >/dev/null 2>&1 &
+}

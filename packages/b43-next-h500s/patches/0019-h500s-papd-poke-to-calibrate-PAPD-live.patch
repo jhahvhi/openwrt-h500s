@@ -1,0 +1,45 @@
+From 61ea4e4dbe92db23aac890cc6c677739aef7d585 Mon Sep 17 00:00:00 2001
+From: jhahvhi <jhahvhi@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 22:29:04 +0100
+Subject: [PATCH 19/22] h500s: 'papd' poke to calibrate PAPD live
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ b43-next/h500s_txdump.c.inc | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+
+diff --git a/b43-next/h500s_txdump.c.inc b/b43-next/h500s_txdump.c.inc
+index 1fb9c68..7bf2a96 100644
+--- a/b43-next/h500s_txdump.c.inc
++++ b/b43-next/h500s_txdump.c.inc
+@@ -296,6 +296,27 @@ static ssize_t h500s_poke_write(struct file *f, const char __user *ubuf,
+ 			for (i = 0; i < 128; i++)
+ 				b43_ntab_write(dev, B43_NTAB16(26 + core, 448 + i), 0);
+ 		}
++	} else if (!strcmp(cmd, "papd")) {
++		/* calibrate PAPD now, at the cores' current power indices, as
++		 * b43_nphy_txpwr_papd_cal() does on radio 2057 rev 9 */
++		struct b43_phy_n *nphy = dev->phy.n;
++		u8 rxchain = nphy->phyrxchain;
++
++		b43_mac_suspend(dev);
++		b43_phy_lock(dev);
++		if (rxchain != 3)
++			b43_nphy_set_rx_core_state(dev, 3);
++		b43_nphy_papd_cal(dev);
++		if (rxchain != 3)
++			b43_nphy_set_rx_core_state(dev, rxchain);
++		b43_phy_unlock(dev);
++		b43_mac_enable(dev);
++		b43info(dev->wl, "h500s: PAPD at idx %u %u, eps offset %d %d, EN %04x %04x\n",
++			nphy->papd_txpwr_idx[0], nphy->papd_txpwr_idx[1],
++			(s8)nphy->papd_epsilon_offset[0],
++			(s8)nphy->papd_epsilon_offset[1],
++			b43_phy_read(dev, B43_NPHY_PAPD_EN0),
++			b43_phy_read(dev, B43_NPHY_PAPD_EN1));
+ 	} else if (!strcmp(cmd, "txs")) {
+ 		memset(&h500s_txs, 0, sizeof(h500s_txs));
+ 	} else if (!strcmp(cmd, "maxpend") && a >= 1 && a <= 4) {
+-- 
+2.53.0
+

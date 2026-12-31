@@ -1,0 +1,142 @@
+From 65c66dc7292d005284b46c03f461971c8d76ee93 Mon Sep 17 00:00:00 2001
+From: jhahvhi <jhahvhi@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 19:25:19 +0100
+Subject: [PATCH 14/22] h500s: redo the TX IQ/LO calibration ~15-30 s after PHY
+ init
+
+The init calibration on the BCM63268 (radio 2057 rev 12) runs before core
+1's transmitter is in use: core 1 gets random coefficients (e.g. +505/-433),
+a distorted, high-reading signal that TX power control then backs off by
+~8 dB, and dual-chain HT fails. Redone with the radio up, core 1 calibrates
+to a stable ff8c/fffd, power control balances the cores (idx 12 / 16) and
+HT20 reaches MCS 15 with no retries. postinit_recal=0 turns it off.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ b43-next/h500s_txdump.c.inc | 52 +++++++++++++++++++++++--------------
+ b43-next/phy_n.c            | 16 +++++++++++-
+ b43-next/phy_n.h            |  2 ++
+ 3 files changed, 49 insertions(+), 21 deletions(-)
+
+diff --git a/b43-next/h500s_txdump.c.inc b/b43-next/h500s_txdump.c.inc
+index e27eb8e..e134978 100644
+--- a/b43-next/h500s_txdump.c.inc
++++ b/b43-next/h500s_txdump.c.inc
+@@ -134,6 +134,37 @@ static int b43_nphy_cal_tx_iq_lo(struct b43_wldev *dev, struct nphy_txgains targ
+ static void b43_nphy_save_cal(struct b43_wldev *dev);
+ static void b43_nphy_tx_pwr_ctrl_coef_setup(struct b43_wldev *dev);
+ 
++/*
++ * H500-s: redo the TX IQ/LO (+ RX IQ) calibration with the radio up. The
++ * init calibration runs before core 1's transmitter is in use and measures
++ * noise for it; done again later, both cores calibrate cleanly. Called with
++ * wl->mutex held.
++ */
++static void h500s_nphy_recal(struct b43_wldev *dev)
++{
++	struct nphy_txgains target;
++	bool pctl = dev->phy.n->txpwrctrl;
++	u16 c[4];
++	int err;
++
++	b43_mac_suspend(dev);
++	b43_phy_lock(dev);
++	b43_nphy_precal_tx_gain(dev);
++	target = b43_nphy_get_tx_gains(dev);
++	err = b43_nphy_cal_tx_iq_lo(dev, target, true, false);
++	if (!err && b43_nphy_cal_rx_iq(dev, target, 2) == 0)
++		b43_nphy_save_cal(dev);
++	b43_nphy_precal_tx_gain_restore(dev);
++	/* copy the new coefficients to the per-index tables hw pctl uses */
++	b43_nphy_tx_pwr_ctrl_coef_setup(dev);
++	b43_nphy_tx_power_ctrl(dev, pctl);
++	b43_ntab_read_bulk(dev, B43_NTAB16(15, 80), 4, c);
++	b43_phy_unlock(dev);
++	b43_mac_enable(dev);
++	b43info(dev->wl, "h500s: TX recalibration %d, IQ c0 %04x %04x c1 %04x %04x\n",
++		err, c[0], c[1], c[2], c[3]);
++}
++
+ static ssize_t h500s_poke_write(struct file *f, const char __user *ubuf,
+ 				size_t len, loff_t *ppos)
+ {
+@@ -178,26 +209,7 @@ static ssize_t h500s_poke_write(struct file *f, const char __user *ubuf,
+ 				b43_ntab_write(dev, B43_NTAB16(26 + core, 448 + i), 0);
+ 		}
+ 	} else if (!strcmp(cmd, "recal")) {
+-		/* rerun the init TX IQ/LO (+ RX IQ) calibration, precal_idx */
+-		struct nphy_txgains target;
+-		bool pctl = dev->phy.n->txpwrctrl;
+-		int err;
+-
+-		b43_mac_suspend(dev);
+-		b43_phy_lock(dev);
+-		b43_nphy_precal_tx_gain(dev);
+-		target = b43_nphy_get_tx_gains(dev);
+-		err = b43_nphy_cal_tx_iq_lo(dev, target, true, false);
+-		b43info(dev->wl, "h500s recal: txgain c0 pad %u pga %u c1 pad %u pga %u -> tx_iq_lo %d\n",
+-			target.pad[0], target.pga[0], target.pad[1], target.pga[1], err);
+-		if (!err && b43_nphy_cal_rx_iq(dev, target, 2) == 0)
+-			b43_nphy_save_cal(dev);
+-		b43_nphy_precal_tx_gain_restore(dev);
+-		/* copy the new coefficients to the per-index tables hw pctl uses */
+-		b43_nphy_tx_pwr_ctrl_coef_setup(dev);
+-		b43_nphy_tx_power_ctrl(dev, pctl);
+-		b43_phy_unlock(dev);
+-		b43_mac_enable(dev);
++		h500s_nphy_recal(dev);
+ 	} else if (!strcmp(cmd, "pctl"))
+ 		b43_nphy_tx_power_ctrl(dev, !!a);
+ 	else if (!strcmp(cmd, "tab") && n >= 4)
+diff --git a/b43-next/phy_n.c b/b43-next/phy_n.c
+index 53e2b40..ff2b029 100644
+--- a/b43-next/phy_n.c
++++ b/b43-next/phy_n.c
+@@ -9194,9 +9194,18 @@ static void b43_nphy_op_prepare_structs(struct b43_wldev *dev)
+ 	}
+ }
+ 
++/* H500-s: recalibrate TX after init (see h500s_nphy_recal) */
++static bool h500s_postinit_recal = true;
++module_param_named(postinit_recal, h500s_postinit_recal, bool, 0644);
++MODULE_PARM_DESC(postinit_recal, "Redo the TX IQ/LO calibration ~15-30 s after PHY init (H500-s)");
++
+ static int b43_nphy_op_init(struct b43_wldev *dev)
+ {
+-	return b43_phy_initn(dev);
++	int err = b43_phy_initn(dev);
++
++	if (!err && h500s_postinit_recal && dev->phy.rev >= 7 && dev->phy.rev < 19)
++		dev->phy.n->h500s_recal_ticks = 2;
++	return err;
+ }
+ 
+ static void b43_nphy_op_exit(struct b43_wldev *dev)
+@@ -9472,6 +9481,11 @@ static void b43_nphy_op_noise_sample_done(struct b43_wldev *dev)
+ 
+ static void b43_nphy_op_pwork_15sec(struct b43_wldev *dev)
+ {
++	struct b43_phy_n *nphy = dev->phy.n;
++
++	if (nphy->h500s_recal_ticks && !--nphy->h500s_recal_ticks)
++		h500s_nphy_recal(dev);
++
+ 	if (time_after_eq(jiffies, dev->phy.n->perical_last + secs_to_jiffies(120)))
+ 		b43_nphy_perical(dev, B43_NPHY_PERICAL_WATCHDOG);
+ 	b43_nphy_txpwr_papd_cal(dev);
+diff --git a/b43-next/phy_n.h b/b43-next/phy_n.h
+index 9cc77cd..86f70e6 100644
+--- a/b43-next/phy_n.h
++++ b/b43-next/phy_n.h
+@@ -950,6 +950,8 @@ struct b43_phy_n {
+ 	/* The init calibration runs in the first recalc_txpower (radio 2057
+ 	 * rev 14, external PA), where wl runs it */
+ 	bool init_cal_pending;
++	/* H500-s: 15 s periodic ticks left before the post-init TX recalibration */
++	u8 h500s_recal_ticks;
+ 	/* The channel the init calibration last ran on, in MHz; 0 before it */
+ 	u16 init_cal_freq;
+ 	/* The pre-calibration set the TSSI path up: leave its radio routing */
+-- 
+2.53.0
+

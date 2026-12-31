@@ -1,0 +1,125 @@
+From fc9e3675a48d38eab838da12bb138f165a552711 Mon Sep 17 00:00:00 2001
+From: h500s <h500s@localhost>
+Date: Sun, 13 Dec 2026 21:14:50 +0100
+Subject: [PATCH 01/22] h500s: SoC SPROM from a firmware file, MAC from DT;
+ allow 6.12 + backports
+
+---
+ bcma-next/sprom.c | 72 +++++++++++++++++++++++++++++++++++++++++++++++
+ compat/compat.h   |  4 +--
+ 2 files changed, 74 insertions(+), 2 deletions(-)
+
+diff --git a/bcma-next/sprom.c b/bcma-next/sprom.c
+index 47a22f8..537a2f0 100644
+--- a/bcma-next/sprom.c
++++ b/bcma-next/sprom.c
+@@ -17,12 +17,27 @@
+ #include <linux/io.h>
+ #include <linux/dma-mapping.h>
+ #include <linux/slab.h>
++#include <linux/firmware.h>
++#include <linux/etherdevice.h>
++#include <linux/of.h>
++#include <linux/of_net.h>
++
++static int bcmn_sprom_from_firmware(struct bcmn_bus *bus);
+ 
+ static int bcmn_fill_sprom_with_fallback(struct bcmn_bus *bus,
+ 					 struct ssbn_sprom *out)
+ {
+ 	int err;
+ 
++	/*
++	 * A core built into a SoC without NVRAM (the BCM6362 and BCM63268
++	 * families): the SPROM image the vendor driver used, as a file named
++	 * by the bus node, and the MAC address from the node.
++	 */
++	if (bus->hosttype == BCMN_HOSTTYPE_SOC && bus->dev &&
++	    bus->dev->of_node && !bcmn_sprom_from_firmware(bus))
++		return 0;
++
+ 	err = bcm47xx_get_sprom_bcma(bus, out);
+ 	if (err)
+ 		goto fail;
+@@ -732,6 +747,63 @@ static int bcmn_sprom_onchip_offset(struct bcmn_bus *bus)
+ 	return BCMN_CC_SPROM + (offset >> 3);
+ }
+ 
++static int bcmn_sprom_from_firmware(struct bcmn_bus *bus)
++{
++	struct device_node *np = bus->dev->of_node;
++	const char *name = "b43/bcm6362-sprom.bin";
++	const size_t words = SSBN_SPROMSIZE_WORDS_R4;
++	const struct firmware *fw;
++	u8 mac[ETH_ALEN];
++	u32 inc = 0;
++	u16 *sprom;
++	size_t i;
++	int err;
++
++	of_property_read_string(np, "brcm,sprom", &name);
++	err = request_firmware(&fw, name, bus->dev);
++	if (err)
++		return err;
++	if (fw->size < words * sizeof(u16)) {
++		bcmn_err(bus, "SPROM file %s too short (%zu bytes)\n",
++			 name, fw->size);
++		release_firmware(fw);
++		return -EINVAL;
++	}
++
++	sprom = kcalloc(words, sizeof(u16), GFP_KERNEL);
++	if (!sprom) {
++		release_firmware(fw);
++		return -ENOMEM;
++	}
++	/* The words as the vendor's map file stores them: big-endian. */
++	for (i = 0; i < words; i++)
++		sprom[i] = fw->data[2 * i] << 8 | fw->data[2 * i + 1];
++	release_firmware(fw);
++
++	err = bcmn_sprom_valid(bus, sprom, words);
++	if (err) {
++		bcmn_err(bus, "SPROM file %s is not valid (%d)\n", name, err);
++		kfree(sprom);
++		return err;
++	}
++	if (bus->sprom.revision == 11)
++		bcmn_sprom_extract_r11(bus, sprom);
++	else
++		bcmn_sprom_extract_r8(bus, sprom);
++	kfree(sprom);
++
++	if (!of_get_mac_address(np, mac)) {
++		of_property_read_u32(np, "mac-address-increment", &inc);
++		eth_addr_add(mac, inc);
++		ether_addr_copy(bus->sprom.il0mac, mac);
++		ether_addr_copy(bus->sprom.et0mac, mac);
++	}
++
++	bcmn_info(bus, "Using SPROM revision %d from %s, MAC %pM\n",
++		  bus->sprom.revision, name, bus->sprom.il0mac);
++	return 0;
++}
++
+ int bcmn_sprom_get(struct bcmn_bus *bus)
+ {
+ 	u16 offset = BCMN_CC_SPROM;
+diff --git a/compat/compat.h b/compat/compat.h
+index f7425ad..b4d5cc0 100644
+--- a/compat/compat.h
++++ b/compat/compat.h
+@@ -8,8 +8,8 @@
+ 
+ #include <linux/version.h>
+ 
+-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 18, 0)
+-#error "b43-next follows the kernel's API from Linux 6.18"
++#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 12, 0)
++#error "b43-next-h500s: kernel 6.12 with mac80211 backports 6.18 or later"
+ #endif
+ 
+ /* Kbuild looks for the kernel's typed allocators in its slab.h */
+-- 
+2.53.0
+

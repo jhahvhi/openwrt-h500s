@@ -1,0 +1,113 @@
+From b6229dcd3cadf9fe3cb6e1f1f3925db82ab7df50 Mon Sep 17 00:00:00 2001
+From: jhahvhi <jhahvhi@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 22:47:07 +0100
+Subject: [PATCH 21/22] h500s: rx_uncached=0 keeps streaming RX buffers on a
+ non-coherent device
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ b43-next/dma.c | 38 +++++++++++++++++++++++++++++---------
+ b43-next/dma.h |  3 +++
+ 2 files changed, 32 insertions(+), 9 deletions(-)
+
+diff --git a/b43-next/dma.c b/b43-next/dma.c
+index 8186f26..70e89c7 100644
+--- a/b43-next/dma.c
++++ b/b43-next/dma.c
+@@ -387,8 +387,9 @@ static inline
+ 		dmaaddr = dma_map_single(ring->dev->dev->dma_dev,
+ 					 buf, len, DMA_TO_DEVICE);
+ 	} else {
+-		dmaaddr = dma_map_single(ring->dev->dev->dma_dev,
+-					 buf, len, DMA_FROM_DEVICE);
++		dmaaddr = dma_map_single(ring->dev->dev->dma_dev, buf, len,
++					 ring->rx_bidi ? DMA_BIDIRECTIONAL :
++							 DMA_FROM_DEVICE);
+ 	}
+ 
+ 	return dmaaddr;
+@@ -399,7 +400,8 @@ static inline
+ 				size_t len, int tx, unsigned long attrs)
+ {
+ 	dma_unmap_single_attrs(ring->dev->dev->dma_dev, addr, len,
+-			       tx ? DMA_TO_DEVICE : DMA_FROM_DEVICE, attrs);
++			       tx ? DMA_TO_DEVICE : ring->rx_bidi ?
++			       DMA_BIDIRECTIONAL : DMA_FROM_DEVICE, attrs);
+ }
+ 
+ static inline
+@@ -414,8 +416,9 @@ static inline
+ 				 dma_addr_t addr, size_t len)
+ {
+ 	B43_WARN_ON(ring->tx);
+-	dma_sync_single_for_cpu(ring->dev->dev->dma_dev,
+-				    addr, len, DMA_FROM_DEVICE);
++	dma_sync_single_for_cpu(ring->dev->dev->dma_dev, addr, len,
++				ring->rx_bidi ? DMA_BIDIRECTIONAL :
++						DMA_FROM_DEVICE);
+ }
+ 
+ static inline
+@@ -423,8 +426,9 @@ static inline
+ 				    dma_addr_t addr, size_t len)
+ {
+ 	B43_WARN_ON(ring->tx);
+-	dma_sync_single_for_device(ring->dev->dev->dma_dev,
+-				   addr, len, DMA_FROM_DEVICE);
++	dma_sync_single_for_device(ring->dev->dev->dma_dev, addr, len,
++				   ring->rx_bidi ? DMA_BIDIRECTIONAL :
++						   DMA_FROM_DEVICE);
+ }
+ 
+ /*
+@@ -1101,6 +1105,18 @@ static enum b43_dmatype b43_engine_type(struct b43_wldev *dev)
+ 	return B43_DMA_30BIT;
+ }
+ 
++/*
++ * H500-s: on a MIPS SoC (BMIPS4350, 400 MHz) every word the CPU reads from
++ * an uncached RX slot is a bus access, and dma_rx_uncached() copies each
++ * frame out of one: at ~75 Mbit/s of upload that alone kept the interrupt
++ * thread at 100 % of a core. With rx_uncached=0 the RX ring keeps streaming
++ * buffers there too, handed up the stack without a copy; they are mapped
++ * bidirectionally so that the poison is written back, not invalidated.
++ */
++static bool b43_modparam_rx_uncached = true;
++module_param_named(rx_uncached, b43_modparam_rx_uncached, bool, 0644);
++MODULE_PARM_DESC(rx_uncached, "Uncached RX slots on a non-coherent device (copy per frame)");
++
+ /* Main initialization function. */
+ static void b43_rx_free_uncached(struct b43_dmaring *ring)
+ {
+@@ -1269,8 +1285,12 @@ struct b43_dmaring *b43_setup_dmaring(struct b43_wldev *dev,
+ 	}
+ txhdr_done:
+ 
+-	if (!for_tx && b43_dma_noncoherent(dev))
+-		b43_rx_alloc_uncached(ring);
++	if (!for_tx && b43_dma_noncoherent(dev)) {
++		if (b43_modparam_rx_uncached)
++			b43_rx_alloc_uncached(ring);
++		else
++			ring->rx_bidi = true;
++	}
+ 	if (!for_tx && !ring->rx_coh)
+ 		b43_rx_pool_create(ring);
+ 	err = alloc_ringmemory(ring);
+diff --git a/b43-next/dma.h b/b43-next/dma.h
+index af189ca..19502cd 100644
+--- a/b43-next/dma.h
++++ b/b43-next/dma.h
+@@ -300,6 +300,9 @@ struct b43_dmaring {
+ 	struct page_pool *rx_pool;
+ 	/* The pool maps its pages for the device, for the life of the ring. */
+ 	bool rx_pool_dma;
++	/* H500-s: RX streaming buffers mapped bidirectionally on a non-coherent
++	 * device, so the CPU's poison is written back before the device owns them */
++	bool rx_bidi;
+ 	/* Kernel virtual base address of the ring memory. */
+ 	void *descbase;
+ 	/* Cache of TX headers for each TX frame.
+-- 
+2.53.0
+

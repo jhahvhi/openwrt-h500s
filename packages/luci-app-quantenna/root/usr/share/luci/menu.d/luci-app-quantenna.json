@@ -1,0 +1,14 @@
+{
+	"admin/network/quantenna": {
+		"title": "5 GHz Wi-Fi",
+		"order": 16,
+		"action": {
+			"type": "view",
+			"path": "quantenna/radio"
+		},
+		"depends": {
+			"acl": [ "luci-app-quantenna" ],
+			"uci": { "quantenna": true }
+		}
+	}
+}

@@ -1,0 +1,50 @@
+From 3f5a29d5df718247feb3c8febf4afb951cf06b62 Mon Sep 17 00:00:00 2001
+From: jhahvhi <jhahvhi@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 22:06:04 +0100
+Subject: [PATCH 16/22] h500s: txstat 64-bit divisions via div_u64
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ b43-next/h500s_txdump.c.inc | 2 +-
+ b43-next/h500s_txstat.h     | 5 +++--
+ 2 files changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/b43-next/h500s_txdump.c.inc b/b43-next/h500s_txdump.c.inc
+index 2ca6c0b..63e63d1 100644
+--- a/b43-next/h500s_txdump.c.inc
++++ b/b43-next/h500s_txdump.c.inc
+@@ -171,7 +171,7 @@ static int h500s_txstat_show(struct seq_file *s, void *unused)
+ 			idle += now - t->last_change;
+ 	}
+ 	seq_printf(s, "hw busy_ms %llu idle_ms %llu pending %u lat_avg_us %llu lat_max_us %u\n",
+-		   busy / 1000000, idle / 1000000, t->pending,
++		   div_u64(busy, 1000000), div_u64(idle, 1000000), t->pending,
+ 		   t->lat_n ? div_u64(t->lat_ns, t->lat_n) / 1000 : 0,
+ 		   t->lat_max_us);
+ 	if (!dev || mutex_lock_interruptible(&dev->wl->mutex))
+diff --git a/b43-next/h500s_txstat.h b/b43-next/h500s_txstat.h
+index e1cfb10..6c05d34 100644
+--- a/b43-next/h500s_txstat.h
++++ b/b43-next/h500s_txstat.h
+@@ -4,6 +4,7 @@
+ #define H500S_TXSTAT_H_
+ #include <linux/types.h>
+ #include <linux/ktime.h>
++#include <linux/math64.h>
+ 
+ enum h500s_stop {
+ 	H500S_STOP_EMPTY,	/* no more frames from mac80211 */
+@@ -56,8 +57,8 @@ static inline void h500s_txs_done(void)
+ 		d = now - h500s_txs.post_t[h500s_txs.post_tail++ & 7];
+ 		h500s_txs.lat_ns += d;
+ 		h500s_txs.lat_n++;
+-		if (d / 1000 > h500s_txs.lat_max_us)
+-			h500s_txs.lat_max_us = d / 1000;
++		if (div_u64(d, 1000) > h500s_txs.lat_max_us)
++			h500s_txs.lat_max_us = div_u64(d, 1000);
+ 	}
+ 	if (h500s_txs.pending && !--h500s_txs.pending) {
+ 		h500s_txs.busy_ns += now - h500s_txs.last_change;
+-- 
+2.53.0
+

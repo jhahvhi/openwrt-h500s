@@ -1,0 +1,38 @@
+From ef9fa9961e5e0b06ae98cee8bdd85b7817a29ff8 Mon Sep 17 00:00:00 2001
+From: jhahvhi <jhahvhi@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 18:29:06 +0100
+Subject: [PATCH 07/22] h500s: txdump diagnostics
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ b43-next/h500s_txdump.c.inc | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/b43-next/h500s_txdump.c.inc b/b43-next/h500s_txdump.c.inc
+index 3f71e53..f84f92c 100644
+--- a/b43-next/h500s_txdump.c.inc
++++ b/b43-next/h500s_txdump.c.inc
+@@ -121,14 +121,18 @@ DEFINE_SHOW_ATTRIBUTE(h500s_txdump);
+ static void h500s_txdump_register(struct b43_wldev *dev)
+ {
+ 	h500s_dbg_dev = dev;
+-	if (!h500s_dbg_file)
++	if (IS_ERR_OR_NULL(h500s_dbg_file)) {
+ 		h500s_dbg_file = debugfs_create_file("b43n_txdump", 0400, NULL, NULL,
+ 						     &h500s_txdump_fops);
++		b43info(dev->wl, "h500s: b43n_txdump debugfs %ld\n",
++			IS_ERR(h500s_dbg_file) ? PTR_ERR(h500s_dbg_file) : 0L);
++	}
+ }
+ 
+ static void h500s_txdump_unregister(void)
+ {
+-	debugfs_remove(h500s_dbg_file);
++	if (!IS_ERR_OR_NULL(h500s_dbg_file))
++		debugfs_remove(h500s_dbg_file);
+ 	h500s_dbg_file = NULL;
+ 	h500s_dbg_dev = NULL;
+ }
+-- 
+2.53.0
+

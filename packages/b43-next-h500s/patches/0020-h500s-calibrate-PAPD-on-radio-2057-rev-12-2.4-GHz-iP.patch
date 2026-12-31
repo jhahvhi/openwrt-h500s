@@ -1,0 +1,119 @@
+From 4f18566c22e15c1570e9d5ffa097463e2c9619a3 Mon Sep 17 00:00:00 2001
+From: jhahvhi <jhahvhi@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 22:33:33 +0100
+Subject: [PATCH 20/22] h500s: calibrate PAPD on radio 2057 rev 12 (2.4 GHz
+ iPA)
+
+The PAPD enable bits were set but the calibration only ran on radio
+2057 rev 9. Above ~8 dBm the uncalibrated predistorter broke 64-QAM:
+the station acknowledged ~45% of A-MPDU members and UDP goodput was
+~13 Mbit/s at MCS 15. With PAPD calibrated at the settled power
+control index (after the post-init TX recalibration, again when an
+index moves by 4, at most every 30 s) it carries 43-51 Mbit/s at the
+full 16.5 dBm target. Module parameter papd (default on).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ b43-next/h500s_txdump.c.inc |  1 +
+ b43-next/phy_n.c            | 37 +++++++++++++++++++++++++++++++++++--
+ b43-next/phy_n.h            |  2 ++
+ 3 files changed, 38 insertions(+), 2 deletions(-)
+
+diff --git a/b43-next/h500s_txdump.c.inc b/b43-next/h500s_txdump.c.inc
+index 7bf2a96..cfd542c 100644
+--- a/b43-next/h500s_txdump.c.inc
++++ b/b43-next/h500s_txdump.c.inc
+@@ -45,6 +45,7 @@ static int h500s_txdump_show(struct seq_file *s, void *unused)
+ 		   dev->phy.rev, dev->phy.radio_rev, dev->phy.chandef ?
+ 		   dev->phy.chandef->chan->hw_value : -1, nphy->ipa2g_on,
+ 		   nphy->txpwrctrl, nphy->hang_avoid);
++	seq_printf(s, "h500s papd cals %u\n", nphy->h500s_papd_n);
+ 	seq_printf(s, "tx_pwr_idx %u %u  papd_txpwr_idx %u %u  papd_eps_off %u %u\n",
+ 		   nphy->tx_pwr_idx[0], nphy->tx_pwr_idx[1],
+ 		   nphy->papd_txpwr_idx[0], nphy->papd_txpwr_idx[1],
+diff --git a/b43-next/phy_n.c b/b43-next/phy_n.c
+index f161ebe..44c1694 100644
+--- a/b43-next/phy_n.c
++++ b/b43-next/phy_n.c
+@@ -9197,6 +9197,23 @@ static void b43_nphy_op_prepare_structs(struct b43_wldev *dev)
+ }
+ 
+ /* H500-s: recalibrate TX after init (see h500s_nphy_recal) */
++/*
++ * H500-s: the iPA of radio 2057 rev 12 needs PAPD. Its enable bits are set
++ * at init but the calibration only ran on rev 9 (b43_nphy_txpwr_papd_cal()),
++ * so 64-QAM went out through an uncalibrated predistorter and the station
++ * lost most A-MPDUs above ~8 dBm. Calibrated, 16.5 dBm carries MCS 15.
++ */
++static bool h500s_papd = true;
++module_param_named(papd, h500s_papd, bool, 0644);
++MODULE_PARM_DESC(papd, "Calibrate PAPD on radio 2057 rev 12 at 2.4 GHz (H500-s)");
++
++static bool h500s_papd_on(struct b43_wldev *dev)
++{
++	return h500s_papd && dev->phy.rev == 8 && dev->phy.radio_rev == 12 &&
++	       b43_current_band(dev->wl) == NL80211_BAND_2GHZ &&
++	       b43_nphy_ipa(dev);
++}
++
+ static bool h500s_postinit_recal = true;
+ module_param_named(postinit_recal, h500s_postinit_recal, bool, 0644);
+ MODULE_PARM_DESC(postinit_recal, "Redo the TX IQ/LO calibration ~15-30 s after PHY init (H500-s)");
+@@ -9411,7 +9428,14 @@ static void b43_nphy_txpwr_papd_cal(struct b43_wldev *dev)
+ 	u8 rxchain = nphy->phyrxchain;
+ 	u8 core;
+ 
+-	if (!b43_nphy_2057_rev9_2g(dev) || !b43_nphy_ipa(dev) ||
++	bool h500s = h500s_papd_on(dev);
++
++	if (h500s && nphy->h500s_recal_ticks)
++		return;
++	if (h500s && nphy->h500s_papd_last &&
++	    time_before(jiffies, nphy->h500s_papd_last + secs_to_jiffies(30)))
++		return;
++	if ((!b43_nphy_2057_rev9_2g(dev) && !h500s) || !b43_nphy_ipa(dev) ||
+ 	    !nphy->txpwrctrl || nphy->mphase_cal_phase_id ||
+ 	    !dev->phy.radio_on ||
+ 	    dev->wl->hw->conf.flags & IEEE80211_CONF_OFFCHANNEL)
+@@ -9436,6 +9460,12 @@ static void b43_nphy_txpwr_papd_cal(struct b43_wldev *dev)
+ 		b43_nphy_set_rx_core_state(dev, rxchain);
+ 	b43_phy_unlock(dev);
+ 	b43_mac_enable(dev);
++	if (h500s) {
++		nphy->h500s_papd_last = jiffies ?: 1;
++		if (nphy->h500s_papd_n++ < 3)
++			b43info(dev->wl, "h500s: PAPD calibrated at idx %u %u\n",
++				nphy->papd_txpwr_idx[0], nphy->papd_txpwr_idx[1]);
++	}
+ }
+ 
+ /* The offset is brcmsmac's, -103 dB from rev 3 and -99 dB before. */
+@@ -9485,8 +9515,11 @@ static void b43_nphy_op_pwork_15sec(struct b43_wldev *dev)
+ {
+ 	struct b43_phy_n *nphy = dev->phy.n;
+ 
+-	if (nphy->h500s_recal_ticks && !--nphy->h500s_recal_ticks)
++	if (nphy->h500s_recal_ticks && !--nphy->h500s_recal_ticks) {
+ 		h500s_nphy_recal(dev);
++		/* PAPD on a later tick, once power control has settled */
++		nphy->h500s_papd_last = jiffies ?: 1;
++	}
+ 
+ 	if (time_after_eq(jiffies, dev->phy.n->perical_last + secs_to_jiffies(120)))
+ 		b43_nphy_perical(dev, B43_NPHY_PERICAL_WATCHDOG);
+diff --git a/b43-next/phy_n.h b/b43-next/phy_n.h
+index 86f70e6..b20639f 100644
+--- a/b43-next/phy_n.h
++++ b/b43-next/phy_n.h
+@@ -952,6 +952,8 @@ struct b43_phy_n {
+ 	bool init_cal_pending;
+ 	/* H500-s: 15 s periodic ticks left before the post-init TX recalibration */
+ 	u8 h500s_recal_ticks;
++	unsigned long h500s_papd_last;
++	u32 h500s_papd_n;
+ 	/* The channel the init calibration last ran on, in MHz; 0 before it */
+ 	u16 init_cal_freq;
+ 	/* The pre-calibration set the TSSI path up: leave its radio routing */
+-- 
+2.53.0
+

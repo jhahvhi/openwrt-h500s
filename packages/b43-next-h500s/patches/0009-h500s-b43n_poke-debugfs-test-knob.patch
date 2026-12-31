@@ -1,0 +1,92 @@
+From af6d3d7e1fd18111c4bd39cfc2ec30ca7080f160 Mon Sep 17 00:00:00 2001
+From: jhahvhi <jhahvhi@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 18:34:39 +0100
+Subject: [PATCH 09/22] h500s: b43n_poke debugfs test knob
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ b43-next/h500s_txdump.c.inc | 55 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 55 insertions(+)
+
+diff --git a/b43-next/h500s_txdump.c.inc b/b43-next/h500s_txdump.c.inc
+index f84f92c..30971b9 100644
+--- a/b43-next/h500s_txdump.c.inc
++++ b/b43-next/h500s_txdump.c.inc
+@@ -118,12 +118,64 @@ static int h500s_txdump_show(struct seq_file *s, void *unused)
+ }
+ DEFINE_SHOW_ATTRIBUTE(h500s_txdump);
+ 
++/* H500-s test knob (root only): "idx <coremask> <index|-1>", "pctl <0|1>",
++ * "tab <id> <off> <val>" (16-bit table write), "phy <reg> <val>" */
++static struct dentry *h500s_poke_file;
++static void b43_nphy_tx_pwr_index(struct b43_wldev *dev, u8 core_mask,
++				  s8 txpwrindex, bool restore_cals);
++static void b43_nphy_tx_power_ctrl(struct b43_wldev *dev, bool enable);
++
++static ssize_t h500s_poke_write(struct file *f, const char __user *ubuf,
++				size_t len, loff_t *ppos)
++{
++	struct b43_wldev *dev = h500s_dbg_dev;
++	char buf[64], cmd[8];
++	int a = 0, b = 0, c = 0, n;
++
++	if (!dev || len >= sizeof(buf))
++		return -EINVAL;
++	if (copy_from_user(buf, ubuf, len))
++		return -EFAULT;
++	buf[len] = 0;
++	n = sscanf(buf, "%7s %i %i %i", cmd, &a, &b, &c);
++	if (n < 2)
++		return -EINVAL;
++	if (mutex_lock_interruptible(&dev->wl->mutex))
++		return -EINTR;
++	if (b43_status(dev) < B43_STAT_INITIALIZED) {
++		mutex_unlock(&dev->wl->mutex);
++		return -ENODEV;
++	}
++	if (!strcmp(cmd, "idx") && n >= 3)
++		b43_nphy_tx_pwr_index(dev, a & 3, (s8)b, false);
++	else if (!strcmp(cmd, "pctl"))
++		b43_nphy_tx_power_ctrl(dev, !!a);
++	else if (!strcmp(cmd, "tab") && n >= 4)
++		b43_ntab_write(dev, B43_NTAB16(a, b), c);
++	else if (!strcmp(cmd, "phy") && n >= 3)
++		b43_phy_write(dev, a, b);
++	else
++		len = -EINVAL;
++	b43info(dev->wl, "h500s poke: %s", buf);
++	mutex_unlock(&dev->wl->mutex);
++	return len;
++}
++
++static const struct file_operations h500s_poke_fops = {
++	.owner = THIS_MODULE,
++	.open = simple_open,
++	.write = h500s_poke_write,
++	.llseek = noop_llseek,
++};
++
+ static void h500s_txdump_register(struct b43_wldev *dev)
+ {
+ 	h500s_dbg_dev = dev;
+ 	if (IS_ERR_OR_NULL(h500s_dbg_file)) {
+ 		h500s_dbg_file = debugfs_create_file("b43n_txdump", 0400, NULL, NULL,
+ 						     &h500s_txdump_fops);
++		h500s_poke_file = debugfs_create_file("b43n_poke", 0200, NULL, NULL,
++						      &h500s_poke_fops);
+ 		b43info(dev->wl, "h500s: b43n_txdump debugfs %ld\n",
+ 			IS_ERR(h500s_dbg_file) ? PTR_ERR(h500s_dbg_file) : 0L);
+ 	}
+@@ -133,6 +185,9 @@ static void h500s_txdump_unregister(void)
+ {
+ 	if (!IS_ERR_OR_NULL(h500s_dbg_file))
+ 		debugfs_remove(h500s_dbg_file);
++	if (!IS_ERR_OR_NULL(h500s_poke_file))
++		debugfs_remove(h500s_poke_file);
++	h500s_poke_file = NULL;
+ 	h500s_dbg_file = NULL;
+ 	h500s_dbg_dev = NULL;
+ }
+-- 
+2.53.0
+

@@ -1,0 +1,104 @@
+#!/bin/sh
+# rpcd: estado del Wi-Fi 5 GHz (Quantenna) para LuCI
+. /usr/share/libubox/jshn.sh
+
+HOST=$(uci -q get quantenna.radio.host); HOST=${HOST:-1.1.1.2}
+
+Q() {
+	local out
+	out=$(call_qcsapi_sockrpc --host "$HOST" "$@" 2>/dev/null) || return 1
+	case "$out" in
+		*"RPC:"*|*"call failed"*|*"QCS API error"*|*"not found"*|"") return 1;;
+	esac
+	echo "$out"
+}
+
+num() { case "$1" in ''|*[!0-9-]*) echo 0;; *) echo "$1";; esac; }
+
+status() {
+	local fw rf sp ch bw n i mac ifs
+	json_init
+	fw=$(Q get_firmware_version)
+	if [ -z "$fw" ]; then
+		json_add_boolean reachable 0
+		json_dump; return
+	fi
+	json_add_boolean reachable 1
+	json_add_string firmware "$fw"
+	sp=$(Q is_startprod_done)
+	json_add_boolean started "$([ "$sp" = "1" ] && echo 1 || echo 0)"
+	rf=$(Q rfstatus)
+	json_add_string rfstatus "$rf"
+	if [ "$sp" = "1" ]; then
+		json_add_int channel "$(num "$(Q get_channel wifi0)")"
+		json_add_int bw "$(num "$(Q get_bw wifi0)")"
+		json_add_string mode "$(Q get_phy_mode wifi0)"
+		json_add_string region "$(Q get_regulatory_region wifi0)"
+		json_add_int noise "$(num "$(Q get_noise wifi0)")"
+		json_add_int txpower "$(num "$(Q get_tx_power wifi0 "$(Q get_channel wifi0)")")"
+		json_add_string bssid "$(Q get_mac_addr wifi0)"
+		json_add_array interfaces
+		ifs=$(cat /var/run/quantenna/ifaces 2>/dev/null); [ -n "$ifs" ] || ifs=wifi0
+		for i in $ifs; do
+			json_add_object
+			json_add_string ifname "$i"
+			json_add_string ssid "$(Q get_ssid "$i")"
+			json_close_object
+		done
+		json_close_array
+		json_add_array clients
+		for i in $ifs; do
+			n=$(num "$(Q get_count_assoc "$i")")
+			local k=0
+			while [ $k -lt $n ]; do
+				mac=$(Q get_associated_device_mac_addr "$i" $k)
+				json_add_object
+				json_add_string ifname "$i"
+				json_add_string mac "$mac"
+				json_add_int rssi "$(num "$(Q get_rssi_dbm "$i" $k)")"
+				json_add_int snr "$(num "$(Q get_snr "$i" $k)")"
+				json_add_int tx_rate "$(num "$(Q get_tx_phy_rate "$i" $k)")"
+				json_add_int rx_rate "$(num "$(Q get_rx_phy_rate "$i" $k)")"
+				json_add_int connected "$(num "$(Q get_time_associated "$i" $k)")"
+				json_add_string tx_bytes "$(num "$(Q get_tx_bytes "$i" $k)")"
+				json_add_string rx_bytes "$(num "$(Q get_rx_bytes "$i" $k)")"
+				json_close_object
+				k=$((k + 1))
+			done
+		done
+		json_close_array
+	fi
+	json_dump
+}
+
+channels() {
+	local region bw c
+	json_load "$1"
+	json_get_var bw bw
+	region=$(uci -q get quantenna.radio.region); region=${region:-eu}
+	case "$bw" in 20|40|80) ;; *) bw=80;; esac
+	c=$(Q get_list_regulatory_channels "$region" "$bw")
+	json_init
+	json_add_array channels
+	for c in $(echo "$c" | tr ',' ' '); do json_add_int "" "$c"; done
+	json_close_array
+	json_dump
+}
+
+case "$1" in
+	list)
+		echo '{ "status": {}, "channels": { "bw": 80 }, "restart": {}, "apply": {} }'
+		;;
+	call)
+		case "$2" in
+			status) status;;
+			channels) read -r input; channels "$input";;
+			restart)
+				/usr/libexec/quantenna/qtn-apply power-cycle >/dev/null 2>&1
+				echo '{ "result": "ok" }';;
+			apply)
+				/usr/libexec/quantenna/qtn-apply apply >/dev/null 2>&1 &
+				echo '{ "result": "ok" }';;
+		esac
+		;;
+esac

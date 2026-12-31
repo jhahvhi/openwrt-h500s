@@ -1,0 +1,161 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: es\n"
+
+msgid "5 GHz Wi-Fi"
+msgstr "Wi-Fi 5 GHz"
+
+msgid "5 GHz Wi-Fi (Quantenna)"
+msgstr "Wi-Fi 5 GHz (Quantenna)"
+
+msgid "Add network"
+msgstr "Añadir red"
+
+msgid "Associated stations"
+msgstr "Clientes conectados"
+
+msgid "Beamforming"
+msgstr "Beamforming"
+
+msgid "Changing the region requires restarting the module."
+msgstr "El cambio de región requiere reiniciar el módulo."
+
+msgid "Channel"
+msgstr "Canal"
+
+msgid "Channel %s cannot be used with %s MHz width"
+msgstr "El canal %s no se puede usar con un ancho de %s MHz"
+
+msgid "Channel width"
+msgstr "Ancho de canal"
+
+msgid "Channels 52-140 are DFS: the radio must listen for radar for at least one minute before transmitting."
+msgstr "Los canales 52-140 son DFS: la radio debe escuchar si hay radares al menos un minuto antes de emitir."
+
+msgid "Connected"
+msgstr "Conectado"
+
+msgid "Country / region"
+msgstr "País / región"
+
+msgid "Enable radio"
+msgstr "Activar radio"
+
+msgid "Enabled"
+msgstr "Activada"
+
+msgid "Encryption"
+msgstr "Cifrado"
+
+msgid "Europe (EU)"
+msgstr "Europa (EU)"
+
+msgid "Grant access to the Quantenna 5 GHz Wi-Fi configuration"
+msgstr "Acceso a la configuración del Wi-Fi 5 GHz Quantenna"
+
+msgid "Hide ESSID"
+msgstr "Ocultar ESSID"
+
+msgid "Interface"
+msgstr "Interfaz"
+
+msgid "Isolate clients"
+msgstr "Aislar clientes"
+
+msgid "Key"
+msgstr "Contraseña"
+
+msgid "Leave empty to derive it from the router MAC. Takes effect after restarting the module."
+msgstr "Déjalo vacío para derivarla de la MAC del router. Se aplica al reiniciar el módulo."
+
+msgid "MAC address"
+msgstr "Dirección MAC"
+
+msgid "Mode"
+msgstr "Modo"
+
+msgid "Network"
+msgstr "Red"
+
+msgid "No clients connected"
+msgstr "No hay clientes conectados"
+
+msgid "No encryption (open network)"
+msgstr "Sin cifrado (red abierta)"
+
+msgid "Noise"
+msgstr "Ruido"
+
+msgid "Not started"
+msgstr "Sin arrancar"
+
+msgid "On"
+msgstr "Encendida"
+
+msgid "Power-cycles the Quantenna module; it reloads its firmware and is reconfigured automatically (about 1-2 minutes)."
+msgstr "Corta y devuelve la alimentación al módulo Quantenna; recarga su firmware y se reconfigura solo (1-2 minutos)."
+
+msgid "Prevents clients of this network from talking to each other."
+msgstr "Impide que los clientes de esta red se vean entre sí."
+
+msgid "Rate (tx / rx)"
+msgstr "Velocidad (tx / rx)"
+
+msgid "Region"
+msgstr "Región"
+
+msgid "Restart"
+msgstr "Reiniciar"
+
+msgid "Restart module"
+msgstr "Reiniciar módulo"
+
+msgid "Signal / SNR"
+msgstr "Señal / SNR"
+
+msgid "Spain (ES)"
+msgstr "España (ES)"
+
+msgid "Status"
+msgstr "Estado"
+
+msgid "The 5 GHz radio of the H500-s is a separate Quantenna QT3740 module that boots from this router over TFTP and is configured through QCSAPI. Changes are applied to the module when you press \"Save & Apply\"."
+msgstr "La radio de 5 GHz del H500-s es un módulo Quantenna QT3740 independiente que arranca desde este router por TFTP y se configura mediante QCSAPI. Los cambios se envían al módulo al pulsar «Guardar y aplicar»."
+
+msgid "The Quantenna module is not responding (it may still be booting; it takes about a minute after power-on)."
+msgstr "El módulo Quantenna no responde (puede que aún esté arrancando; tarda alrededor de un minuto tras encenderse)."
+
+msgid "The main network uses interface wifi0. Extra networks (wifi1, wifi2, …) are carried to the router on their own VLAN; pick a different VLAN and a target network for each one."
+msgstr "La red principal usa la interfaz wifi0. Las redes adicionales (wifi1, wifi2, …) llegan al router por su propia VLAN; elige una VLAN distinta y una red de destino para cada una."
+
+msgid "The module is restarting. It will be back in 1-2 minutes."
+msgstr "El módulo se está reiniciando. Volverá en 1-2 minutos."
+
+msgid "The router network (bridge) this wireless network joins. wifi.<VLAN> is added to it automatically."
+msgstr "Red (puente) del router a la que se une esta red inalámbrica. wifi.<VLAN> se añade a ella automáticamente."
+
+msgid "Traffic (tx / rx)"
+msgstr "Tráfico (tx / rx)"
+
+msgid "Tx power"
+msgstr "Potencia de emisión"
+
+msgid "United States (US)"
+msgstr "Estados Unidos (US)"
+
+msgid "VLAN used between the module and the router for this network. It appears on the router as interface wifi.<VLAN>."
+msgstr "VLAN que usan el módulo y el router para esta red. En el router aparece como la interfaz wifi.<VLAN>."
+
+msgid "WPA/WPA2-PSK mixed (TKIP+AES)"
+msgstr "WPA/WPA2-PSK mixto (TKIP+AES)"
+
+msgid "WPA2-PSK (AES)"
+msgstr "WPA2-PSK (AES)"
+
+msgid "Wireless networks"
+msgstr "Redes inalámbricas"
+
+msgid "auto"
+msgstr "automático"
+

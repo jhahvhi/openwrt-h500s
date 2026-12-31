@@ -1,0 +1,13 @@
+{
+	"luci-app-quantenna": {
+		"description": "Grant access to the Quantenna 5 GHz Wi-Fi configuration",
+		"read": {
+			"ubus": { "quantenna": [ "status", "channels" ], "luci-rpc": [ "getNetworkDevices" ] },
+			"uci": [ "quantenna", "network" ]
+		},
+		"write": {
+			"ubus": { "quantenna": [ "restart", "apply" ] },
+			"uci": [ "quantenna" ]
+		}
+	}
+}

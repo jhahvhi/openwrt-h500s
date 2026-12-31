@@ -1,0 +1,159 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8"
+
+msgid "5 GHz Wi-Fi"
+msgstr ""
+
+msgid "5 GHz Wi-Fi (Quantenna)"
+msgstr ""
+
+msgid "Add network"
+msgstr ""
+
+msgid "Associated stations"
+msgstr ""
+
+msgid "Beamforming"
+msgstr ""
+
+msgid "Changing the region requires restarting the module."
+msgstr ""
+
+msgid "Channel"
+msgstr ""
+
+msgid "Channel %s cannot be used with %s MHz width"
+msgstr ""
+
+msgid "Channel width"
+msgstr ""
+
+msgid "Channels 52-140 are DFS: the radio must listen for radar for at least one minute before transmitting."
+msgstr ""
+
+msgid "Connected"
+msgstr ""
+
+msgid "Country / region"
+msgstr ""
+
+msgid "Enable radio"
+msgstr ""
+
+msgid "Enabled"
+msgstr ""
+
+msgid "Encryption"
+msgstr ""
+
+msgid "Europe (EU)"
+msgstr ""
+
+msgid "Grant access to the Quantenna 5 GHz Wi-Fi configuration"
+msgstr ""
+
+msgid "Hide ESSID"
+msgstr ""
+
+msgid "Interface"
+msgstr ""
+
+msgid "Isolate clients"
+msgstr ""
+
+msgid "Key"
+msgstr ""
+
+msgid "Leave empty to derive it from the router MAC. Takes effect after restarting the module."
+msgstr ""
+
+msgid "MAC address"
+msgstr ""
+
+msgid "Mode"
+msgstr ""
+
+msgid "Network"
+msgstr ""
+
+msgid "No clients connected"
+msgstr ""
+
+msgid "No encryption (open network)"
+msgstr ""
+
+msgid "Noise"
+msgstr ""
+
+msgid "Not started"
+msgstr ""
+
+msgid "On"
+msgstr ""
+
+msgid "Power-cycles the Quantenna module; it reloads its firmware and is reconfigured automatically (about 1-2 minutes)."
+msgstr ""
+
+msgid "Prevents clients of this network from talking to each other."
+msgstr ""
+
+msgid "Rate (tx / rx)"
+msgstr ""
+
+msgid "Region"
+msgstr ""
+
+msgid "Restart"
+msgstr ""
+
+msgid "Restart module"
+msgstr ""
+
+msgid "Signal / SNR"
+msgstr ""
+
+msgid "Spain (ES)"
+msgstr ""
+
+msgid "Status"
+msgstr ""
+
+msgid "The 5 GHz radio of the H500-s is a separate Quantenna QT3740 module that boots from this router over TFTP and is configured through QCSAPI. Changes are applied to the module when you press \"Save & Apply\"."
+msgstr ""
+
+msgid "The Quantenna module is not responding (it may still be booting; it takes about a minute after power-on)."
+msgstr ""
+
+msgid "The main network uses interface wifi0. Extra networks (wifi1, wifi2, …) are carried to the router on their own VLAN; pick a different VLAN and a target network for each one."
+msgstr ""
+
+msgid "The module is restarting. It will be back in 1-2 minutes."
+msgstr ""
+
+msgid "The router network (bridge) this wireless network joins. wifi.<VLAN> is added to it automatically."
+msgstr ""
+
+msgid "Traffic (tx / rx)"
+msgstr ""
+
+msgid "Tx power"
+msgstr ""
+
+msgid "United States (US)"
+msgstr ""
+
+msgid "VLAN used between the module and the router for this network. It appears on the router as interface wifi.<VLAN>."
+msgstr ""
+
+msgid "WPA/WPA2-PSK mixed (TKIP+AES)"
+msgstr ""
+
+msgid "WPA2-PSK (AES)"
+msgstr ""
+
+msgid "Wireless networks"
+msgstr ""
+
+msgid "auto"
+msgstr ""
+

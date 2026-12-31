@@ -1,0 +1,91 @@
+From faa64dc10be630e9f5d7579b3847ffe4f3ab1087 Mon Sep 17 00:00:00 2001
+From: jhahvhi <jhahvhi@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 19:10:49 +0100
+Subject: [PATCH 12/22] h500s: precal_idx per-core calibration gain and live
+ 'recal' poke
+
+wl 7.14 runs wlc_phy_cal_txgainctrl_inttssi_nphy(35, 8) before the TX IQ/LO
+calibration for radio 2057 rev 12 in 2G with iPA (fixed index 10 for rev 8);
+b43 calibrates both cores at index 0.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ b43-next/h500s_txdump.c.inc | 25 +++++++++++++++++++++++++
+ b43-next/phy_n.c            | 11 +++++++++++
+ 2 files changed, 36 insertions(+)
+
+diff --git a/b43-next/h500s_txdump.c.inc b/b43-next/h500s_txdump.c.inc
+index c69b92f..319c333 100644
+--- a/b43-next/h500s_txdump.c.inc
++++ b/b43-next/h500s_txdump.c.inc
+@@ -126,6 +126,12 @@ static void b43_nphy_tx_pwr_index(struct b43_wldev *dev, u8 core_mask,
+ 				  s8 txpwrindex, bool restore_cals);
+ static void b43_nphy_tx_power_ctrl(struct b43_wldev *dev, bool enable);
+ static void b43_nphy_tx_power_ctl_setup(struct b43_wldev *dev);
++static void b43_nphy_precal_tx_gain(struct b43_wldev *dev);
++static void b43_nphy_precal_tx_gain_restore(struct b43_wldev *dev);
++static struct nphy_txgains b43_nphy_get_tx_gains(struct b43_wldev *dev);
++static int b43_nphy_cal_tx_iq_lo(struct b43_wldev *dev, struct nphy_txgains target,
++				 bool full, bool mphase);
++static void b43_nphy_save_cal(struct b43_wldev *dev);
+ 
+ static ssize_t h500s_poke_write(struct file *f, const char __user *ubuf,
+ 				size_t len, loff_t *ppos)
+@@ -170,6 +176,25 @@ static ssize_t h500s_poke_write(struct file *f, const char __user *ubuf,
+ 			for (i = 0; i < 128; i++)
+ 				b43_ntab_write(dev, B43_NTAB16(26 + core, 448 + i), 0);
+ 		}
++	} else if (!strcmp(cmd, "recal")) {
++		/* rerun the init TX IQ/LO (+ RX IQ) calibration, precal_idx */
++		struct nphy_txgains target;
++		bool pctl = dev->phy.n->txpwrctrl;
++		int err;
++
++		b43_mac_suspend(dev);
++		b43_phy_lock(dev);
++		b43_nphy_precal_tx_gain(dev);
++		target = b43_nphy_get_tx_gains(dev);
++		err = b43_nphy_cal_tx_iq_lo(dev, target, true, false);
++		b43info(dev->wl, "h500s recal: txgain c0 pad %u pga %u c1 pad %u pga %u -> tx_iq_lo %d\n",
++			target.pad[0], target.pga[0], target.pad[1], target.pga[1], err);
++		if (!err && b43_nphy_cal_rx_iq(dev, target, 2) == 0)
++			b43_nphy_save_cal(dev);
++		b43_nphy_precal_tx_gain_restore(dev);
++		b43_nphy_tx_power_ctrl(dev, pctl);
++		b43_phy_unlock(dev);
++		b43_mac_enable(dev);
+ 	} else if (!strcmp(cmd, "pctl"))
+ 		b43_nphy_tx_power_ctrl(dev, !!a);
+ 	else if (!strcmp(cmd, "tab") && n >= 4)
+diff --git a/b43-next/phy_n.c b/b43-next/phy_n.c
+index 3a0f7c7..53e2b40 100644
+--- a/b43-next/phy_n.c
++++ b/b43-next/phy_n.c
+@@ -6838,6 +6838,12 @@ static void b43_nphy_tx_pwr_index(struct b43_wldev *dev, u8 core_mask,
+  * calibration step ladder by them. brcmsmac: wlc_phy_precal_txgain_nphy(),
+  * which on rev 7+ uses a fixed TX power index.
+  */
++/* H500-s: TX power index each core is calibrated at (-1: b43's choice) */
++static int h500s_precal_idx[2] = { -1, -1 };
++static int h500s_precal_idx_n;
++module_param_array_named(precal_idx, h500s_precal_idx, int, &h500s_precal_idx_n, 0644);
++MODULE_PARM_DESC(precal_idx, "TX power index for the TX IQ/LO calibration, per core (H500-s)");
++
+ static void b43_nphy_precal_tx_gain(struct b43_wldev *dev)
+ {
+ 	struct b43_phy *phy = &dev->phy;
+@@ -6854,6 +6860,11 @@ static void b43_nphy_precal_tx_gain(struct b43_wldev *dev)
+ 		index = 0;
+ 
+ 	b43_nphy_tx_pwr_index(dev, 0x3, index, false);
++	/* H500-s: per-core calibration TX power index override */
++	if (h500s_precal_idx[0] >= 0)
++		b43_nphy_tx_pwr_index(dev, 0x1, h500s_precal_idx[0], false);
++	if (h500s_precal_idx[1] >= 0)
++		b43_nphy_tx_pwr_index(dev, 0x2, h500s_precal_idx[1], false);
+ 	nphy->txcal_bbmult = b43_ntab_read(dev, B43_NTAB16(15, 87));
+ }
+ 
+-- 
+2.53.0
+

@@ -1,0 +1,319 @@
+From 4e0caa3af6323ac44b98296cf7e12e7ec234f021 Mon Sep 17 00:00:00 2001
+From: jhahvhi <jhahvhi@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 18:25:53 +0100
+Subject: [PATCH 06/22] h500s: read-only debugfs dump of per-core TX state
+ (b43n_txdump)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ b43-next/h500s_r2057_pairs.h | 129 +++++++++++++++++++++++++++++++++
+ b43-next/h500s_txdump.c.inc  | 134 +++++++++++++++++++++++++++++++++++
+ b43-next/phy_n.c             |   9 ++-
+ 3 files changed, 271 insertions(+), 1 deletion(-)
+ create mode 100644 b43-next/h500s_r2057_pairs.h
+ create mode 100644 b43-next/h500s_txdump.c.inc
+
+diff --git a/b43-next/h500s_r2057_pairs.h b/b43-next/h500s_r2057_pairs.h
+new file mode 100644
+index 0000000..da57ac6
+--- /dev/null
++++ b/b43-next/h500s_r2057_pairs.h
+@@ -0,0 +1,129 @@
++/* generated from radio_2057.h: {name, core0 reg, core1 reg} */
++static const struct { const char *n; u16 r0, r1; } h500s_r2057_pairs[] = {
++	{ "DACBUF_VINCM", 0x000, 0x159 },
++	{ "RXTXBIAS_CONFIG", 0x04f, 0x0d4 },
++	{ "TXGM_TXRF_PUS", 0x050, 0x0d5 },
++	{ "TXGM_IDAC_BLEED", 0x051, 0x0d6 },
++	{ "TXGM_GAIN", 0x056, 0x0db },
++	{ "TXGM2G_PKDET_PUS", 0x057, 0x0dc },
++	{ "PAD2G_PTATS", 0x058, 0x0dd },
++	{ "PAD2G_IDACS", 0x059, 0x0de },
++	{ "PAD2G_BOOST_PU", 0x05a, 0x0df },
++	{ "PAD2G_CASCV_GAIN", 0x05b, 0x0e0 },
++	{ "TXMIX2G_TUNE_BOOST_PU", 0x05c, 0x0e1 },
++	{ "TXMIX2G_LODC", 0x05d, 0x0e2 },
++	{ "PAD2G_TUNE_PUS", 0x05e, 0x0e3 },
++	{ "IPA2G_GAIN", 0x05f, 0x0e4 },
++	{ "TSSI2G_SPARE1", 0x060, 0x0e5 },
++	{ "TSSI2G_SPARE2", 0x061, 0x0e6 },
++	{ "IPA2G_TUNEV_CASCV_PTAT", 0x062, 0x0e7 },
++	{ "IPA2G_IMAIN", 0x063, 0x0e8 },
++	{ "IPA2G_CASCONV", 0x064, 0x0e9 },
++	{ "IPA2G_CASCOFFV", 0x065, 0x0ea },
++	{ "IPA2G_BIAS_FILTER", 0x066, 0x0eb },
++	{ "TX5G_PKDET", 0x069, 0x0ee },
++	{ "PGA_PTAT_TXGM5G_PU", 0x06a, 0x0ef },
++	{ "PAD5G_PTATS1", 0x06b, 0x0f0 },
++	{ "PAD5G_CLASS_PTATS2", 0x06c, 0x0f1 },
++	{ "PGA_BOOSTPTAT_IMAIN", 0x06d, 0x0f2 },
++	{ "PAD5G_CASCV_IMAIN", 0x06e, 0x0f3 },
++	{ "TXMIX5G_IBOOST_PAD_IAUX", 0x06f, 0x0f4 },
++	{ "PGA_BOOST_TUNE", 0x070, 0x0f5 },
++	{ "PGA_GAIN", 0x071, 0x0f6 },
++	{ "PAD5G_CASCOFFV_GAIN_PUS", 0x072, 0x0f7 },
++	{ "TXMIX5G_BOOST_TUNE", 0x073, 0x0f8 },
++	{ "PAD5G_TUNE_MISC_PUS", 0x074, 0x0f9 },
++	{ "IPA5G_IAUX", 0x075, 0x0fa },
++	{ "IPA5G_GAIN", 0x076, 0x0fb },
++	{ "TSSI5G_SPARE1", 0x077, 0x0fc },
++	{ "TSSI5G_SPARE2", 0x078, 0x0fd },
++	{ "IPA5G_CASCOFFV_PU", 0x079, 0x0fe },
++	{ "IPA5G_PTAT", 0x07a, 0x0ff },
++	{ "IPA5G_IMAIN", 0x07b, 0x100 },
++	{ "IPA5G_CASCONV", 0x07c, 0x101 },
++	{ "IPA5G_BIAS_FILTER", 0x07d, 0x102 },
++	{ "PAD_BIAS_FILTER_BWS", 0x080, 0x105 },
++	{ "TR2G_CONFIG1_NU", 0x081, 0x106 },
++	{ "TR2G_CONFIG2_NU", 0x082, 0x107 },
++	{ "LNA5G_RFEN", 0x083, 0x108 },
++	{ "TR5G_CONFIG2_NU", 0x084, 0x109 },
++	{ "RXRFBIAS_IBOOST_PU", 0x085, 0x10a },
++	{ "RXRF_IABAND_RXGM_IMAIN_PTAT", 0x086, 0x10b },
++	{ "RXGM_CMFBITAIL_AUXPTAT", 0x087, 0x10c },
++	{ "RXMIX_ICORE_RXGM_IAUX", 0x088, 0x10d },
++	{ "RXMIX_CMFBITAIL_PU", 0x089, 0x10e },
++	{ "LNA2_IMAIN_PTAT_PU", 0x08a, 0x10f },
++	{ "LNA2_IAUX_PTAT", 0x08b, 0x110 },
++	{ "LNA1_IMAIN_PTAT_PU", 0x08c, 0x111 },
++	{ "LNA15G_INPUT_MATCH_TUNE", 0x08d, 0x112 },
++	{ "RXRFBIAS_BANDSEL", 0x08e, 0x113 },
++	{ "TIA_CONFIG", 0x08f, 0x114 },
++	{ "TIA_IQGAIN", 0x090, 0x115 },
++	{ "TIA_IBIAS2", 0x091, 0x116 },
++	{ "TIA_IBIAS1", 0x092, 0x117 },
++	{ "TIA_SPARE_Q", 0x093, 0x118 },
++	{ "TIA_SPARE_I", 0x094, 0x119 },
++	{ "RXMIX2G_PUS", 0x095, 0x11a },
++	{ "RXMIX2G_VCMREFS", 0x096, 0x11b },
++	{ "RXMIX2G_LODC_QI", 0x097, 0x11c },
++	{ "W12G_BW_LNA2G_PUS", 0x098, 0x11d },
++	{ "LNA2G_GAIN", 0x099, 0x11e },
++	{ "LNA2G_TUNE", 0x09a, 0x11f },
++	{ "RXMIX5G_PUS", 0x09b, 0x120 },
++	{ "RXMIX5G_VCMREFS", 0x09c, 0x121 },
++	{ "RXMIX5G_LODC_QI", 0x09d, 0x122 },
++	{ "W15G_BW_LNA5G_PUS", 0x09e, 0x123 },
++	{ "LNA5G_GAIN", 0x09f, 0x124 },
++	{ "LNA5G_TUNE", 0x0a0, 0x125 },
++	{ "LPFSEL_TXRX_RXBB_PUS", 0x0a1, 0x126 },
++	{ "RXBB_BIAS_MASTER", 0x0a2, 0x127 },
++	{ "RXBB_VGABUF_IDACS", 0x0a3, 0x128 },
++	{ "LPF_VCMREF_TXBUF_VCMREF", 0x0a4, 0x129 },
++	{ "TXBUF_VINCM", 0x0a5, 0x12a },
++	{ "TXBUF_IDACS", 0x0a6, 0x12b },
++	{ "LPF_RESP_RXBUF_BW", 0x0a7, 0x12c },
++	{ "RXBB_CC", 0x0a8, 0x12d },
++	{ "RXBB_SPARE3", 0x0a9, 0x12e },
++	{ "RXBB_RCCAL_HPC", 0x0aa, 0x12f },
++	{ "LPF_IDACS", 0x0ab, 0x130 },
++	{ "LPFBYP_DCLOOP_BYP_IDAC", 0x0ac, 0x131 },
++	{ "TXBUF_GAIN", 0x0ad, 0x132 },
++	{ "AFELOOPBACK_AACI_RESP", 0x0ae, 0x133 },
++	{ "RXBUF_DEGEN", 0x0af, 0x134 },
++	{ "RXBB_SPARE2", 0x0b0, 0x135 },
++	{ "RXBB_SPARE1", 0x0b1, 0x136 },
++	{ "RSSI_MASTER", 0x0b2, 0x137 },
++	{ "W2_MASTER", 0x0b3, 0x138 },
++	{ "NB_MASTER", 0x0b4, 0x139 },
++	{ "W2_IDACS0_Q", 0x0b5, 0x13a },
++	{ "W2_IDACS1_Q", 0x0b6, 0x13b },
++	{ "W2_IDACS0_I", 0x0b7, 0x13c },
++	{ "W2_IDACS1_I", 0x0b8, 0x13d },
++	{ "RSSI_GPAIOSEL_W1_IDACS", 0x0b9, 0x13e },
++	{ "NB_IDACS_Q", 0x0ba, 0x13f },
++	{ "NB_IDACS_I", 0x0bb, 0x140 },
++	{ "BACKUP4", 0x0c1, 0x146 },
++	{ "BACKUP3", 0x0c2, 0x147 },
++	{ "BACKUP2", 0x0c3, 0x148 },
++	{ "BACKUP1", 0x0c4, 0x149 },
++	{ "SPARE16", 0x0c5, 0x14a },
++	{ "SPARE15", 0x0c6, 0x14b },
++	{ "SPARE14", 0x0c7, 0x14c },
++	{ "SPARE13", 0x0c8, 0x14d },
++	{ "SPARE12", 0x0c9, 0x14e },
++	{ "SPARE11", 0x0ca, 0x14f },
++	{ "TX2G_BIAS_RESETS", 0x0cb, 0x150 },
++	{ "TX5G_BIAS_RESETS", 0x0cc, 0x151 },
++	{ "BUFS_MISC_LPFBW", 0x0cf, 0x154 },
++	{ "TXLPF_RCCAL", 0x0d0, 0x155 },
++	{ "RXBB_GPAIOSEL_RXLPF_RCCAL", 0x0d1, 0x156 },
++	{ "LPF_GAIN", 0x0d2, 0x157 },
++	{ "DACBUF_IDACS_BW", 0x0d3, 0x158 },
++	{ "AFE_VCM_CAL_MASTER", 0x1a1, 0x1a7 },
++	{ "AFE_SET_VCM_I", 0x1a2, 0x1a8 },
++	{ "AFE_SET_VCM_Q", 0x1a3, 0x1a9 },
++	{ "AFE_STATUS_VCM_IQADC", 0x1a4, 0x1aa },
++	{ "AFE_STATUS_VCM_I", 0x1a5, 0x1ab },
++	{ "AFE_STATUS_VCM_Q", 0x1a6, 0x1ac },
++	{ "R2057v7_TR2G_CONFIG3_NU", 0x1af, 0x1b0 },
++};
+diff --git a/b43-next/h500s_txdump.c.inc b/b43-next/h500s_txdump.c.inc
+new file mode 100644
+index 0000000..3f71e53
+--- /dev/null
++++ b/b43-next/h500s_txdump.c.inc
+@@ -0,0 +1,134 @@
++/* H500-s: read-only debugfs dump of per-core TX state (core 0 vs core 1).
++ * Included at the end of phy_n.c so it can use its static helpers. */
++#include <linux/debugfs.h>
++#include <linux/seq_file.h>
++#include "h500s_r2057_pairs.h"
++
++static struct b43_wldev *h500s_dbg_dev;
++static struct dentry *h500s_dbg_file;
++
++static void h500s_cmp_tab(struct seq_file *s, struct b43_wldev *dev,
++			  const char *name, u32 t0, u32 t1, int n)
++{
++	int i, diffs = 0;
++	for (i = 0; i < n; i++) {
++		u32 a = b43_ntab_read(dev, t0 + i), b = b43_ntab_read(dev, t1 + i);
++		if (a != b) {
++			if (diffs < 40)
++				seq_printf(s, "  %s[%3d] c0=%08x c1=%08x\n", name, i, a, b);
++			diffs++;
++		}
++	}
++	seq_printf(s, "%s: %d/%d entries differ\n", name, diffs, n);
++}
++
++static int h500s_txdump_show(struct seq_file *s, void *unused)
++{
++	struct b43_wldev *dev = h500s_dbg_dev;
++	struct b43_phy_n *nphy;
++	struct nphy_txgains g;
++	u16 cg[2], buf[32];
++	int i, c;
++
++	if (!dev)
++		return -ENODEV;
++	if (!mutex_trylock(&dev->wl->mutex))
++		return -EBUSY;
++	if (b43_status(dev) < B43_STAT_INITIALIZED || dev->phy.type != B43_PHYTYPE_N) {
++		mutex_unlock(&dev->wl->mutex);
++		return -ENODEV;
++	}
++	nphy = dev->phy.n;
++
++	seq_printf(s, "phy rev %d radio rev %d chan %d ipa2g_on %d txpwrctrl %d hang_avoid %d\n",
++		   dev->phy.rev, dev->phy.radio_rev, dev->phy.chandef ?
++		   dev->phy.chandef->chan->hw_value : -1, nphy->ipa2g_on,
++		   nphy->txpwrctrl, nphy->hang_avoid);
++	seq_printf(s, "tx_pwr_idx %u %u  papd_txpwr_idx %u %u  papd_eps_off %u %u\n",
++		   nphy->tx_pwr_idx[0], nphy->tx_pwr_idx[1],
++		   nphy->papd_txpwr_idx[0], nphy->papd_txpwr_idx[1],
++		   nphy->papd_epsilon_offset[0], nphy->papd_epsilon_offset[1]);
++	for (c = 0; c < 2; c++)
++		seq_printf(s, "txpwrindex[%d] idx %d int %d save %d rad_gain %04x bbmult %u iq %04x %04x lo %04x\n",
++			   c, nphy->txpwrindex[c].index, nphy->txpwrindex[c].index_internal,
++			   nphy->txpwrindex[c].index_internal_save, nphy->txpwrindex[c].rad_gain,
++			   nphy->txpwrindex[c].bbmult, nphy->txpwrindex[c].iqcomp_a,
++			   nphy->txpwrindex[c].iqcomp_b, nphy->txpwrindex[c].locomp);
++	seq_printf(s, "txiqlocal valid %d bestc:", nphy->txiqlocal_coeffsvalid);
++	for (i = 0; i < 11; i++)
++		seq_printf(s, " %04x", nphy->txiqlocal_bestc[i]);
++	seq_puts(s, "\n");
++	for (c = 0; c < 2; c++)
++		seq_printf(s, "cal_target_gain[%d] lpf %u txgm %u pga %u pad %u ipa %u\n", c,
++			   nphy->cal_target_gain.tx_lpf[c], nphy->cal_target_gain.txgm[c],
++			   nphy->cal_target_gain.pga[c], nphy->cal_target_gain.pad[c],
++			   nphy->cal_target_gain.ipa[c]);
++
++	seq_printf(s, "TXPCTL cmd %04x n %04x itssi %04x tpwr %04x\n",
++		   b43_phy_read(dev, B43_NPHY_TXPCTL_CMD), b43_phy_read(dev, B43_NPHY_TXPCTL_N),
++		   b43_phy_read(dev, B43_NPHY_TXPCTL_ITSSI), b43_phy_read(dev, B43_NPHY_TXPCTL_TPWR));
++	for (i = 0; i < 4; i++)
++		seq_printf(s, "TXPCTL_STAT c0 %04x c1 %04x\n",
++			   b43_phy_read(dev, B43_NPHY_C1_TXPCTL_STAT),
++			   b43_phy_read(dev, B43_NPHY_C2_TXPCTL_STAT));
++
++	if (nphy->hang_avoid)
++		b43_nphy_stay_in_carrier_search(dev, true);
++	b43_ntab_read_bulk(dev, B43_NTAB16(7, 0x110), 2, cg);
++	seq_printf(s, "tab7[0x110..111] cur gain %04x %04x\n", cg[0], cg[1]);
++	g = b43_nphy_get_tx_gains(dev);
++	for (c = 0; c < 2; c++)
++		seq_printf(s, "get_tx_gains[%d] lpf %u txgm %u pga %u pad %u ipa %u\n", c,
++			   g.tx_lpf[c], g.txgm[c], g.pga[c], g.pad[c], g.ipa[c]);
++	b43_ntab_read_bulk(dev, B43_NTAB16(15, 80), 32, buf);
++	seq_puts(s, "tab15[80..111]:");
++	for (i = 0; i < 32; i++)
++		seq_printf(s, "%s%04x", (i % 8) ? " " : "\n  ", buf[i]);
++	seq_puts(s, "\n");
++	h500s_cmp_tab(s, dev, "ESTPLT", B43_NTAB_C0_ESTPLT, B43_NTAB_C1_ESTPLT, B43_NTAB_C0_ESTPLT_SIZE);
++	h500s_cmp_tab(s, dev, "ADJPLT", B43_NTAB_C0_ADJPLT, B43_NTAB_C1_ADJPLT, B43_NTAB_C0_ADJPLT_SIZE);
++	h500s_cmp_tab(s, dev, "GAINCTL", B43_NTAB_C0_GAINCTL, B43_NTAB_C1_GAINCTL, B43_NTAB_C0_GAINCTL_SIZE);
++	h500s_cmp_tab(s, dev, "IQLT", B43_NTAB_C0_IQLT, B43_NTAB_C1_IQLT, B43_NTAB_C0_IQLT_SIZE);
++	h500s_cmp_tab(s, dev, "LOFEEDTH", B43_NTAB_C0_LOFEEDTH, B43_NTAB_C1_LOFEEDTH, B43_NTAB_C0_LOFEEDTH_SIZE);
++	seq_puts(s, "GAINCTL c0 full:");
++	for (i = 0; i < B43_NTAB_C0_GAINCTL_SIZE; i++)
++		seq_printf(s, "%s%08x", (i % 8) ? " " : "\n  ", b43_ntab_read(dev, B43_NTAB_C0_GAINCTL + i));
++	seq_puts(s, "\n");
++	if (nphy->hang_avoid)
++		b43_nphy_stay_in_carrier_search(dev, false);
++
++	seq_puts(s, "radio 2057 core0 vs core1 (differing only):\n");
++	for (i = 0; i < ARRAY_SIZE(h500s_r2057_pairs); i++) {
++		u16 a = b43_radio_read(dev, h500s_r2057_pairs[i].r0);
++		u16 b = b43_radio_read(dev, h500s_r2057_pairs[i].r1);
++		if (a != b)
++			seq_printf(s, "  %-28s %03x=%02x  %03x=%02x\n", h500s_r2057_pairs[i].n,
++				   h500s_r2057_pairs[i].r0, a, h500s_r2057_pairs[i].r1, b);
++	}
++	seq_puts(s, "phy regs 0x000-0x3ff:");
++	for (i = 0; i < 0x400; i++)
++		seq_printf(s, "%s%04x", (i % 16) ? " " : "\n  ", b43_phy_read(dev, i));
++	seq_puts(s, "\nradio regs 0x000-0x1ff:");
++	for (i = 0; i < 0x200; i++)
++		seq_printf(s, "%s%02x", (i % 16) ? " " : "\n  ", b43_radio_read(dev, i));
++	seq_puts(s, "\n");
++
++	mutex_unlock(&dev->wl->mutex);
++	return 0;
++}
++DEFINE_SHOW_ATTRIBUTE(h500s_txdump);
++
++static void h500s_txdump_register(struct b43_wldev *dev)
++{
++	h500s_dbg_dev = dev;
++	if (!h500s_dbg_file)
++		h500s_dbg_file = debugfs_create_file("b43n_txdump", 0400, NULL, NULL,
++						     &h500s_txdump_fops);
++}
++
++static void h500s_txdump_unregister(void)
++{
++	debugfs_remove(h500s_dbg_file);
++	h500s_dbg_file = NULL;
++	h500s_dbg_dev = NULL;
++}
+diff --git a/b43-next/phy_n.c b/b43-next/phy_n.c
+index d3dddba..fb6fe75 100644
+--- a/b43-next/phy_n.c
++++ b/b43-next/phy_n.c
+@@ -9172,13 +9172,20 @@ static void b43_nphy_op_prepare_structs(struct b43_wldev *dev)
+ 	}
+ }
+ 
++#include "h500s_txdump.c.inc"
++
+ static int b43_nphy_op_init(struct b43_wldev *dev)
+ {
+-	return b43_phy_initn(dev);
++	int err = b43_phy_initn(dev);
++
++	if (!err)
++		h500s_txdump_register(dev);
++	return err;
+ }
+ 
+ static void b43_nphy_op_exit(struct b43_wldev *dev)
+ {
++	h500s_txdump_unregister();
+ 	b43_nphy_perical_mphase_reset(dev);
+ }
+ 
+-- 
+2.53.0
+
