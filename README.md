@@ -42,7 +42,7 @@ Both radios need proprietary firmware from Broadcom and Quantenna, which cannot 
 
 ## Before you start
 
-**The official images from 25.12.0 to 25.12.6 do not boot on this router**: the decompressed kernel overwrites the boot loader. It was fixed in OpenWrt by [#27338](https://github.com/openwrt/openwrt/pull/27338) (12 December 2026), so releases after 25.12.6 should boot.
+**The official images from 25.12.0 to 25.12.6 do not boot on this router**: the decompressed kernel overwrites the boot loader. It was fixed in OpenWrt by [#27338](https://github.com/openwrt/openwrt/pull/27338) (12 December 2026), and **25.12.7 is the first release that includes the fix**. Even so, the official images still lack the device tree changes below, so without them the 2.4 GHz radio is not detected and the 5 GHz link loses packets. Everything in this repository was made and tested for 25.12.6 and has not been tried on 25.12.7.
 
 Writing the wrong kernel leaves the router unbootable. Have a 3.3 V serial adapter at hand before flashing (see [Recovery](#recovery)), and make a copy of the `mtd` partitions first.
 
@@ -138,7 +138,7 @@ Serial console: 115200 8N1, 3.3 V, on the connector next to the large electrolyt
 Parches, paquetes y herramientas para usar las **dos** radios del router Sercomm H500-s de Vodafone con OpenWrt 25.12: la de 5 GHz (Quantenna), configurable desde LuCI, y la de 2,4 GHz integrada, con b43-next modificado. Probado en un solo router, variante `vfes`, con OpenWrt 25.12.6.
 
 - **No se incluye firmware.** Es de Broadcom y Quantenna y no se puede redistribuir. `tools/extract_firmware.py` lo saca de la copia del firmware de Vodafone de tu propio router.
-- **Las imágenes oficiales de la 25.12.0 a la 25.12.6 no arrancan** en este router. Está arreglado en OpenWrt para las versiones posteriores.
+- **Las imágenes oficiales de la 25.12.0 a la 25.12.6 no arrancan** en este router. El arreglo llegó en la 25.12.7, pero sus imágenes oficiales siguen sin los cambios del device tree: sin ellos, la radio de 2,4 GHz no se detecta y el enlace con la de 5 GHz pierde paquetes. Todo lo de este repositorio está hecho y probado para la 25.12.6, no para la 25.12.7.
 - **Ten a mano un adaptador serie de 3,3 V** antes de grabar nada, por si hay que recuperar el router.
 
 Los pasos están arriba, en [Installation](#installation).
